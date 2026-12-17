@@ -16,7 +16,7 @@ export function status(){
  return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
   const row=details[id]||{state:'empty'}
   const state=config[id]&&!valid(config[id])?'expired':row.state
-  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
+  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.directories<stats.total?'目录不完整，等待重试':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
   return {id,...row,state,reason}
  })}
 }
@@ -169,7 +169,11 @@ async function poll(){
  if(busy)return
  busy=true
  try{
-  discover(async(url,signal)=>readText(await fetch(url,{signal,redirect:'error'})))
+  discover(async(url,signal,limit)=>{
+   const response=await fetch(url,{signal,redirect:'error'})
+   if(!response.ok)throw Error('catalog')
+   return readText(response,limit)
+  })
   localError=false
   function read(fn,fallback){try{return fn()}catch{localError=true;return fallback}}
   const rows=read(entries,[])

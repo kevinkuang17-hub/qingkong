@@ -11,7 +11,7 @@ function norm(s){
   .replace(/^中央(?:电视台)?/,'央视').replace(/^cctv0(?=\d)/,'cctv')
 }
 const aliases=new Map()
-for(const [alias,id] of Object.entries({tdmoumun:'macau',tdminformation:'info',rthktv31:'rthk31',tvbjade:'jade',tvbpearl:'pearl',guangdongsports:'gdsports',gdtvsports:'gdsports',gdty:'gdsports',广体:'gdsports',广东电视台体育频道:'gdsports',无线翡翠台:'jade',无线明珠台:'pearl',香港翡翠台:'jade',香港明珠台:'pearl',澳视资讯:'info',港台31:'rthk31'}))aliases.set(alias,id)
+for(const [alias,id] of Object.entries({cctv4asia:'cctv4','cctv4亚洲版':'cctv4','cctv4中文国际亚洲版':'cctv4',tdmoumun:'macau',tdminformation:'info',rthktv31:'rthk31',tvbjade:'jade',tvbpearl:'pearl',guangdongsports:'gdsports',gdtvsports:'gdsports',gdty:'gdsports',广体:'gdsports',广东电视台体育频道:'gdsports',无线翡翠台:'jade',无线明珠台:'pearl',香港翡翠台:'jade',香港明珠台:'pearl',澳视资讯:'info',港台31:'rthk31'}))aliases.set(alias,id)
 for(const [id,brand,title,group,extra=''] of channels){
  const variants=group?[title]:['央视'+id.slice(4),'央视'+title,id+title+'频道',id+'('+title+')']
  for(const a of [id,brand+title,...variants,...extra.split(' ').filter(Boolean)])aliases.set(norm(a),id)

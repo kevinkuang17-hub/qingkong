@@ -22,7 +22,7 @@ let state='loading',health={},playing=null,refreshing=false
 const labels={empty:'暂无线路',checking:'检测中',online:'源可达',expired:'已到期',offline:'已配置 · 检测失败',unstable:'连接不稳',fallback:'已切换线路'}
 function showHealth(data){
  const a=data.auto
- if(a)$("#auto").textContent=(a.checked?"公开目录 "+a.directories+"/3 · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
+ if(a)$("#auto").textContent=(a.checked?"公开目录 "+a.directories+"/"+(a.total||3)+" · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
  const time=t=>t?new Date(t).toLocaleTimeString('zh-CN'):''
  $('#sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 仅检测清单和分片可达性'
  $('#health ul').innerHTML=channels.map(c=>{

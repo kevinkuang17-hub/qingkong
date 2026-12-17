@@ -1,10 +1,35 @@
 import fs from 'node:fs'
 import {matchMeta,parse} from './sources.mjs'
 
-const regions=['cn','hk','mo']
+const regions=['cn','hk','mo','global']
+const known=new Map([
+ ...Array.from({length:17},(_,i)=>['CCTV'+(i+1)+'.cn','cctv'+(i+1)]),
+ ['CCTV4Asia.cn','cctv4'],['GuangdongSports.cn','gdsports'],['Jade.hk','jade'],['Pearl.hk','pearl'],
+ ['TDMOuMun.mo','macau'],['TDMInformation.mo','info'],['RTHKTV31.hk','rthk31']
+])
+export function globalCatalog(body){
+ const rows=JSON.parse(body)
+ if(!Array.isArray(rows)||!rows.length)throw Error('catalog')
+ const result=[]
+ for(const row of rows){
+  const id=known.get(row?.channel)
+  if(!id||row.user_agent||row.referrer||typeof row.url!=='string'||!Array.isArray(row.labels))continue
+  if(row.labels.some(label=>!['Geo-blocked','Not 24/7'].includes(label)))continue
+  let url
+  try{url=new URL(row.url)}catch{continue}
+  if(url.search)continue
+  result.push(item(id,url,row.labels.join(' '),Number(row.quality?.match?.(/^(\d+)p$/)?.[1]||0)))
+ }
+ return result
+}
+function item(id,url,info,height){
+ const geo=/geo-blocked/i.test(info)
+ const allowed=!geo&&!url.username&&!url.password&&!url.hash&&!/not available|offline/i.test(info)&&url.pathname.endsWith('.m3u8')
+ return {id,url,geo,safe:allowed&&url.protocol==='https:',http:allowed&&url.protocol==='http:',height}
+}
 const cache=new Map()
 let nextRun=0,fetching=false
-export const stats={directories:0,matched:0,eligible:0,files:0,errors:0,checked:0,pending:[],approved:0}
+export const stats={total:regions.length,restricted:[],directories:0,matched:0,eligible:0,files:0,errors:0,checked:0,pending:[],approved:0}
 export function catalog(text){
  if(!text.trim().startsWith('#EXTM3U'))throw Error()
  const result=[]
@@ -18,8 +43,7 @@ export function catalog(text){
   if(!id)continue
   let url
   try{url=new URL(line)}catch{continue}
-  const allowed=!url.username&&!url.password&&!url.hash&&!/geo-blocked|not available|offline/i.test(info)&&url.pathname.endsWith('.m3u8')
-  result.push({id,url,safe:allowed&&url.protocol==='https:',http:allowed&&url.protocol==='http:',height:Number(info.match(/\((\d+)p\)/)?.[1]||0)})
+  result.push(item(id,url,info,Number(info.match(/\((\d+)p\)/)?.[1]||0)))
  }
  return result
 }
@@ -28,8 +52,10 @@ export async function discover(get){
  fetching=true
  try{
   const results=await Promise.allSettled(regions.map(async region=>{
-   const body=await get('https://iptv-org.github.io/iptv/countries/'+region+'.m3u',AbortSignal.timeout(10000))
-   cache.set(region,{at:Date.now(),items:catalog(body)})
+   const global=region==='global'
+   const url=global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u'
+   const body=await get(url,AbortSignal.timeout(15000),global?8388608:2097152)
+   cache.set(region,{at:Date.now(),items:global?globalCatalog(body):catalog(body)})
   }))
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
@@ -53,6 +79,7 @@ export function approved(items,rules,now=Date.now()){
 const inbox=new Map()
 export function automatic(){
  const all=[...cache.values()].filter(c=>Date.now()-c.at<3600000).flatMap(c=>c.items)
+ stats.restricted=[...new Set(all.filter(x=>x.geo&&!all.some(y=>y.id===x.id&&(y.safe||y.http))).map(x=>x.id))]
  stats.matched=new Set(all.map(x=>x.id)).size
  stats.eligible=new Set(all.filter(x=>x.safe).map(x=>x.id)).size
  stats.http=new Set(all.filter(x=>x.http).map(x=>x.id)).size
@@ -85,8 +112,13 @@ export function automatic(){
 }
 
 export function candidates(){
- return [...cache.values()].filter(c=>Date.now()-c.at<3600000).flatMap(c=>c.items)
-  .filter(x=>x.safe||x.http).map(x=>({id:x.id,url:x.url.href,height:x.height}))
+ const rows=new Map()
+ for(const c of cache.values())if(Date.now()-c.at<3600000)for(const x of c.items){
+  if(!x.safe&&!x.http)continue
+  const key=x.id+' '+x.url.href
+  if(!rows.has(key)||rows.get(key).height<x.height)rows.set(key,{id:x.id,url:x.url.href,height:x.height})
+ }
+ return [...rows.values()]
 }
 
 // An administrator approves whole provider origins once, never arbitrary URLs.

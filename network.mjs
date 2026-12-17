@@ -89,12 +89,12 @@ function getOnce(value,{signal,headers,own,follow}){
   }).on('error',reject)
  })
 }
-export async function readText(res){
+export async function readText(res,limit=2097152){
  let total=0
  const chunks=[]
  for await(const chunk of res.body){
   total+=chunk.length
-  if(total>2097152)throw Error('too_big')
+  if(total>limit)throw Error('too_big')
   chunks.push(chunk)
  }
  return Buffer.concat(chunks).toString()
