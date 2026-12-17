@@ -7,10 +7,11 @@
 <main><section class="hero"></section><div class="row"><h2>频道大厅</h2><small id="count"></small></div><nav></nav><div id="grid"></div>
 <footer><span>官方平台的节目、画质与可用地区以其页面为准</span><button id="test">▷ 高清播放测试</button></footer></main>
 <script src="/hls.js"></script><script>
-const $=s=>document.querySelector(s),hero=$('.hero'),groups=['CCTV 央视','香港','澳门','全部','☆ 收藏']
+const $=s=>document.querySelector(s),hero=$('.hero'),groups=['CCTV 央视','香港','澳门','广东','全部','☆ 收藏']
 const channels='综合 财经 综艺 中文国际 体育 电影 国防军事 电视剧 纪录 科教 戏曲 社会与法 新闻 少儿 音乐 奥林匹克 农业农村'.split(' ').map((n,i)=>['cctv'+(i+1),'CCTV-'+(i+1),n,0,'https://tv.cctv.com/live/cctv'+(i+1)+'/','央视'+('一二三四五六七八九十'.split('')[i]||i+1)+'套'])
 const tvb='https://www.mytvsuper.com/tc/live/',tdm='https://www.tdm.com.mo/zh-hant/live'
 channels.push(['jade','TVB','翡翠台',1,tvb],['pearl','TVB','明珠台',1,tvb],['rthk31','RTHK 31','港台电视31',1,'https://www.rthk.hk/tv/31','香港電台電視31'],['macau','TDM','澳视澳门',2,tdm],['info','TDM','澳门资讯',2,tdm])
+channels.push(['gdsports','GDTV','广东体育',3,'https://wap.gdtv.cn/tvChannelDetail/47','广东体育频道 广东体育台 廣東體育頻道 廣東體育台 GDTV体育 GD Sports'])
 let tab=0,fav=[],live=[],hls
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 function watch(c,label){
@@ -26,9 +27,9 @@ function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace
 function render(){
 $('nav').innerHTML=groups.map((g,i)=>'<button data-i="'+i+'" class="'+(tab===i?'active':'')+'">'+g+'</button>').join('')
 const term=norm($('input').value)
-const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[5]||'')+groups[c[3]]).includes(term):tab===3||tab===c[3]||tab===4&&fav.includes(c[0]))
+const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[5]||'')+groups[c[3]]).includes(term):tab===4||tab===c[3]||tab===5&&fav.includes(c[0]))
 $('#count').textContent=list.length+' 个频道'
-$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+(live.includes(c[0])?'站内直播 ▶':'官方入口 ↗')+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
+$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+(live.includes(c[0])?'站内直播 ▶':'官方入口 ↗')+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
 }
 function play(id){
 hls?.destroy()

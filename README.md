@@ -26,7 +26,7 @@ tv.example.com {
 ```json
 {"cctv1":{"url":"https://media.example.org/channel/main.m3u8","until":"2027-01-01T00:00:00Z"}}
 ```
-频道键为 cctv1 至 cctv17、jade、pearl、rthk31、macau、info。/api 只返回有效频道编号。/live/频道键.m3u8 代理标准 HLS，重写同源子清单、URI 属性和分片，支持单范围请求。上游须使用可信 HTTPS 独立媒体域名，不接受跨源或跳转，不转发浏览器凭据。到期拒绝新请求，已缓存数据仍可能播放。手动切换依赖 hls.js 及多档源，原生 HLS 由浏览器控制。
+频道键为 cctv1 至 cctv17、jade、pearl、rthk31、macau、info、gdsports（广东体育）。/api 只返回有效频道编号。/live/频道键.m3u8 代理标准 HLS，重写同源子清单、URI 属性和分片，支持单范围请求。上游须使用可信 HTTPS 独立媒体域名，不接受跨源或跳转，不转发浏览器凭据。到期拒绝新请求，已缓存数据仍可能播放。手动切换依赖 hls.js 及多档源，原生 HLS 由浏览器控制。
 ## 上线前
 本版本用于个人试播。尚无地区和节目级鉴权、DRM、自动主备切换、节目单及运营后台。公开部署前需按授权补齐访问控制、HTTPS、限流、出口网络限制与监控。不要把受限内容通过预览对外分发。
 ## 素材
