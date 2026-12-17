@@ -5,3 +5,9 @@ sources.json
 *.log
 *.zip
 node_modules/
+*.m3u
+*.m3u8
+!sample/*.m3u8
+*.json
+!sources.example.json
+sources.json.*

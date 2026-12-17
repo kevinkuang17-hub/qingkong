@@ -5,7 +5,7 @@ import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
-const config=JSON.parse(fs.readFileSync(fs.existsSync('sources.json')?'sources.json':'sources.example.json'))
+import {config,status} from "./monitor.mjs"
 const types={html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
@@ -20,14 +20,14 @@ await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve))
 const demo='http://127.0.0.1:'+origin.address().port+'/main.m3u8'
 const routes=new Map(),reverse=new Map()
 function register(id,url){
- const key=id+' '+url
+ const key=id+" "+(config[id]?.url||"")+" "+url
  if(reverse.has(key))return reverse.get(key)
  if(routes.size>=30000){
  const first=routes.keys().next().value
  reverse.delete(routes.get(first).key);routes.delete(first)
  }
  const path='/stream/'+randomUUID()+(url.pathname.endsWith('.m3u8')?'.m3u8':'')
- routes.set(path,{id,url,key});reverse.set(key,path);return path
+ routes.set(path,{id,url,key,source:config[id]?.url});reverse.set(key,path);return path
 }
 function active(id){
  const s=config[id]
@@ -38,11 +38,13 @@ function playlist(id){
 }
 http.createServer(async(q,r)=>{
  r.setHeader('X-Content-Type-Options','nosniff')
+ r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
  if(q.method!=='GET')return r.writeHead(405).end()
  if(path==='/')return file(r,'public/index.html')
  if(['/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
+ if(path==='/api/status'){r.setHeader('content-type','application/json');return r.end(JSON.stringify(status()))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(active)))
@@ -53,7 +55,7 @@ http.createServer(async(q,r)=>{
  const id=match?.[1]||item?.id
  if(!id||!active(id))return r.writeHead(404).end()
  const root=playlist(id),url=item?.url||root
- if(root.origin!==url.origin)throw Error()
+ if((item&&item.source!==config[id]?.url)||root.origin!==url.origin)throw Error()
  const cancel=new AbortController()
  r.on('close',()=>cancel.abort())
  const headers={}
