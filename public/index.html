@@ -2,10 +2,18 @@
 <style>
 *{box-sizing:border-box}body{background:#0b1018;color:#f3f6fb;margin:0;font:15px system-ui,"Microsoft Yahei",sans-serif}header,main{max-width:1240px;margin:auto;padding:0 4%}header,nav,.row,.controls,footer{display:flex;align-items:center;gap:12px}header{height:88px}strong{font-size:22px;letter-spacing:1px}header i{display:grid;place-items:center;background:#aff26b;color:#101b17;font-style:normal;width:38px;height:32px;border-radius:10px;font-size:17px}input,button,a,select{font:inherit;color:inherit;border:none;cursor:pointer;text-decoration:none}input,button,select{background:#1a222e;padding:11px 18px;border-radius:12px}input{margin-left:auto;width:255px;cursor:text}button:hover,a:hover{filter:brightness(1.2)}.active,.main{background:#b2f57c;color:#102411;font-weight:700}.hero{border-radius:24px;overflow:hidden;position:relative;background:#06090f}.poster{background:linear-gradient(90deg,#07101bec,transparent 85%),linear-gradient(0deg,#07101b80,transparent),url(/wall.jpg) center 53%/cover;padding:6% 5%}small,footer,p{color:#a8b4c7}em{font:600 13px system-ui;color:#bbfa88;letter-spacing:2px}h1{font-size:clamp(29px,4vw,54px);margin:16px 0 5px}p{margin:0 0 28px;color:#d3dce9}.main{display:inline-block;padding:13px 24px;border-radius:12px}.controls{padding:14px;flex-wrap:wrap}video{width:100%;max-height:60vh;display:block;background:black}nav{flex-wrap:wrap;margin-bottom:21px}h2{font-size:21px;margin:28px 0 18px}#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}article{border-radius:16px;border:1px solid #253041;background:#141c28;position:relative;overflow:hidden}article:hover{border-color:#91bd73}article a,article .play{padding:20px;display:block;background:none;width:100%;text-align:left}article b{font:bold italic 24px Arial;display:block;margin:5px 0 22px;color:var(--c)}article span{display:block;margin-top:6px;color:#99a9bd;font-size:13px}.star{position:absolute;top:9px;right:7px;background:none;font-size:22px;padding:9px;color:#b2f57c}footer{justify-content:space-between;margin:30px 0;padding:22px 0;border-top:1px solid #243040;font-size:13px}#grid>p{grid-column:1/-1}select{max-width:150px}.row{justify-content:space-between}#msg{color:#b2f57c}button:focus-visible,a:focus-visible{outline:2px solid #b2f57c;outline-offset:-3px}
 @media(max-width:850px){#grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:620px){#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}header{gap:7px;height:70px}strong{font-size:18px}input{width:47%;font-size:14px;padding:10px}nav{gap:6px}button{padding:10px;font-size:14px}.poster{padding:36px 20px}.main{font-size:14px;padding:13px 17px}article a,article .play{padding:13px;font-size:14px}article b{font-size:19px}.star{top:2px;right:0;font-size:18px}footer{flex-wrap:wrap}.controls{gap:6px}.hero{border-radius:16px}}
+dialog{background:#141c28;color:white;width:min(92vw,440px);border:1px solid #37465a;border-radius:20px;padding:24px}dialog::backdrop{background:#050910c9}dialog h2{margin:0}dialog p{margin:14px 0;line-height:1.7}dialog a{display:block;padding:13px 0;color:#bbfa88}dialog form{margin:0}
 </style>
 <header><i>▶</i><strong>晴空电视</strong><input aria-label="搜索频道" placeholder="搜索频道、台号…" type="search"></header>
 <main><section class="hero"></section><div class="row"><h2>频道大厅</h2><small id="count"></small></div><nav></nav><div id="grid"></div>
 <footer><span>官方平台的节目、画质与可用地区以其页面为准</span><button id="test">▷ 高清播放测试</button></footer></main>
+<dialog id="gd" aria-labelledby="gdtitle">
+<div class="row"><h2 id="gdtitle">广东体育</h2><form method="dialog"><button>关闭</button></form></div>
+<p>部分节目仅在电视端播出。如果荔枝网提示“请在电视端观看”，请在电视上收看广东体育频道，或查找已发布的节目视频。</p>
+<a class="main" target="_blank" rel="noopener noreferrer" href="https://www.gdtv.cn/search?key=体育世界">查找《体育世界》视频 ↗</a>
+<a id="gdChannel" target="_blank" rel="noopener noreferrer">打开荔枝网频道页 ↗</a>
+<small>频道页下方有“精彩回顾”。视频不一定包含当前赛事。</small>
+</dialog>
 <script src="/hls.js"></script><script>
 const $=s=>document.querySelector(s),hero=$('.hero'),groups=['CCTV 央视','香港','澳门','广东','全部','☆ 收藏']
 const channels='综合 财经 综艺 中文国际 体育 电影 国防军事 电视剧 纪录 科教 戏曲 社会与法 新闻 少儿 音乐 奥林匹克 农业农村'.split(' ').map((n,i)=>['cctv'+(i+1),'CCTV-'+(i+1),n,0,'https://tv.cctv.com/live/cctv'+(i+1)+'/','央视'+('一二三四五六七八九十'.split('')[i]||i+1)+'套'])
@@ -14,13 +22,15 @@ channels.push(['jade','TVB','翡翠台',1,tvb],['pearl','TVB','明珠台',1,tvb]
 channels.push(['gdsports','GDTV','广东体育',3,'https://wap.gdtv.cn/tvChannelDetail/47','广东体育频道 广东体育台 廣東體育頻道 廣東體育台 GDTV体育 GD Sports'])
 let tab=0,fav=[],live=[],hls
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
+function gdLimited(c){return c[0]==='gdsports'&&!live.includes(c[0])}
 function watch(c,label){
+if(gdLimited(c))return '<button class="play" data-gd="1">'+label+'</button>'
 return live.includes(c[0])?'<button class="play" data-play="'+c[0]+'">'+label+'</button>':'<a target="_blank" rel="noopener noreferrer" href="'+c[4]+'">'+label+'</a>'
 }
 function poster(){
 hls?.destroy();hls=null
 const c=channels.find(c=>c[3]===tab)||channels[0]
-hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+(live.includes(c[0])?'站内直播 · 自动匹配画质':'前往官方平台观看'+(tab===1||tab===2?'，进入后请选择频道':''))+'</p>'+watch(c,live.includes(c[0])?'▶　立即播放':'▶　官方观看　↗')+'</div>'
+hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+(live.includes(c[0])?'站内直播 · 自动匹配画质':gdLimited(c)?'部分节目仅限电视端，网页可查找节目视频。':'前往官方平台观看'+(tab===1||tab===2?'，进入后请选择频道':''))+'</p>'+watch(c,live.includes(c[0])?'▶　立即播放':gdLimited(c)?'查看观看方式':'▶　官方观看　↗')+'</div>'
 $('.poster :is(a,button)').className='main'
 }
 function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace(/[\s-]/g,'').replace(/[臺視門澳資訊電]/g,x=>({'臺':'台','視':'视','門':'门','澳':'澳','資':'资','訊':'讯','電':'电'})[x])}
@@ -29,7 +39,7 @@ $('nav').innerHTML=groups.map((g,i)=>'<button data-i="'+i+'" class="'+(tab===i?'
 const term=norm($('input').value)
 const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[5]||'')+groups[c[3]]).includes(term):tab===4||tab===c[3]||tab===5&&fav.includes(c[0]))
 $('#count').textContent=list.length+' 个频道'
-$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+(live.includes(c[0])?'站内直播 ▶':'官方入口 ↗')+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
+$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+(live.includes(c[0])?'站内直播 ▶':gdLimited(c)?'部分节目限电视端 · 详情':'官方入口 ↗')+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
 }
 function play(id){
 hls?.destroy()
@@ -53,6 +63,10 @@ const b=e.target.closest('button');if(!b)return
 const {i,id,play:p}=b.dataset
 if(i!==undefined){tab=+i;$('input').value='';if(!$('video'))poster();render()}
 if(id){fav=fav.includes(id)?fav.filter(x=>x!==id):[...fav,id];try{localStorage.channels=JSON.stringify(fav)}catch{}render()}
+if(b.dataset.gd){
+ $('#gdChannel').href=channels.find(c=>c[0]==='gdsports')[4]
+ $('#gd').showModal()
+}
 if(p)play(p)
 }
 $('#test').onclick=()=>play('demo')
