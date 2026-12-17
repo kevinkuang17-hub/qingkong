@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import {identify,parse} from './sources.mjs'
+import {matchMeta,parse} from './sources.mjs'
 
 const regions=['cn','hk','mo']
 const cache=new Map()
@@ -14,8 +14,7 @@ export function catalog(text){
   if(!meta||!line||line.startsWith('#'))continue
   const info=meta
   meta=''
-  const tag=info.match(/tvg-id="([^"]+)"/i)?.[1]
-  const id=tag?identify(tag):identify(info.slice(info.lastIndexOf(',')+1))
+  const id=matchMeta(info)
   if(!id)continue
   let url
   try{url=new URL(line)}catch{continue}
@@ -75,7 +74,7 @@ export function automatic(){
    if(stat.size>2097152)throw Error()
    const stamp=[stat.ino,stat.mtimeMs,stat.size,rules.until].join(':')
    if(inbox.get(file)?.stamp!==stamp){
-    const data=parse(fs.readFileSync(path,'utf8'),rules.until)
+    const data=parse(fs.readFileSync(path,'utf8'),rules.until,undefined,true)
     inbox.set(file,{stamp,out:data.out})
    }
   }catch{stats.errors++}
@@ -88,4 +87,23 @@ export function automatic(){
 export function candidates(){
  return [...cache.values()].filter(c=>Date.now()-c.at<3600000).flatMap(c=>c.items)
   .filter(x=>x.safe||x.http).map(x=>({id:x.id,url:x.url.href,height:x.height}))
+}
+
+// An administrator approves whole provider origins once, never arbitrary URLs.
+export function matchProviders(items,rule,now=Date.now()){
+ const map={}
+ if(!(Date.parse(rule?.until)>now))return map
+ const allowed=new Set(rule.origins)
+ for(const item of [...items].sort((a,b)=>b.height-a.height)){
+  const url=new URL(item.url)
+  if(!allowed.has(url.origin))continue
+  const line={url:url.href,until:rule.until}
+  const head=map[item.id]
+  if(!head)map[item.id]=line
+  else if(head.url!==line.url){
+   const others=head.alternates??=[]
+   if(others.length<5&&!others.some(x=>x.url===line.url))others.push(line)
+  }
+ }
+ return map
 }

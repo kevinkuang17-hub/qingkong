@@ -1,9 +1,9 @@
-import {automatic,discover,stats} from './auto.mjs'
+import {automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
 import {feeds} from './feeds.mjs'
-import {entries} from './management.mjs'
+import {entries,providers} from './management.mjs'
 import {request,permitted,readText} from './network.mjs'
 
 export const config=Object.create(null)
@@ -117,11 +117,11 @@ async function subscription(s){
   if(new URL(s.url).protocol!=='https:'||!Array.isArray(s.origins))throw Error()
   const raw=await readText(await request(s.url,{signal:AbortSignal.timeout(8000)}))
   try{
-   const parsed=parse(raw,s.until,s.origins)
+   const parsed=parse(raw,s.until,s.origins,true)
    if(parsed.skipped.length&&!Object.keys(parsed.out).length)throw Error()
    data=parsed.out
   }catch{throw Error('list')}
-  for(const entry of Object.values(data)){
+  for(const entry of Object.values(data).flatMap(x=>[x,...(x.alternates||[])])){
    entry.until=new Date(Math.min(Date.parse(entry.until),Date.parse(s.until))).toISOString()
    Object.assign(entry,{origins:s.origins,priority:s.priority,key:s.key})
   }
@@ -153,13 +153,29 @@ async function poll(){
   if(sync==='off')syncedAt=0
   const pools=Object.fromEntries(ids.map(id=>[id,[]]))
   function add(map,priority,key){
-   for(const [id,line] of Object.entries(map))if(pools[id])pools[id].push({priority,key,...line})
+   for(const [id,line] of Object.entries(map)){
+    if(!pools[id])continue
+    const {alternates=[],...head}=line
+    for(const item of [head,...alternates])pools[id].push({priority,key,...item})
+   }
   }
   add(feeds(ownOrigin),0,'local-feed')
   add(read(local,{}),1,'local')
   for(const s of rows)if(s.id!=='subscription')add({[s.id]:s},s.priority,s.key)
   for(const l of lists)add(l.data,1,'subscription')
   add(read(automatic,{}),3,'import')
+  const matched=matchProviders(candidates(),read(providers,{}))
+  add(matched,3,'directory')
+  stats.approved+=stats.pending.filter(id=>matched[id]).length
+  stats.pending=stats.pending.filter(id=>!matched[id])
+  stats.autoMatched=Object.keys(matched).length
+  for(const id of ids){
+   const unique=new Map()
+   for(const line of pools[id].sort((x,y)=>x.priority-y.priority)){
+    if(!unique.has(line.url)||!valid(unique.get(line.url)))unique.set(line.url,line)
+   }
+   pools[id]=[...unique.values()]
+  }
   const queue=[...ids],keep=new Set()
   await Promise.all(Array.from({length:6},async()=>{
    while(queue.length){const id=queue.shift();await probe(id,pools[id],keep)}

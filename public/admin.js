@@ -37,7 +37,55 @@ function card(parent,title,desc,actions={}){
  }
  el(parent).append(node)
 }
+let grouped=new Map(),current='',dirty=false
+const selected=()=>Array.from(el('providers').querySelectorAll('input:checked'),node=>node.value)
+function preview(){
+ const origins=selected()
+ const lines=origins.flatMap(o=>grouped.get(o)||[])
+ el('coverage').textContent='已选 '+origins.length+' 个来源 · 匹配 '+new Set(lines.map(x=>x.id)).size+' 台 · '+new Set(lines.map(x=>x.id+' '+x.url)).size+' 条候选线路'
+ el('expires').required=origins.length>0
+}
+function providers(data,status){
+ const rule=data.providers
+ el('saved').textContent=' 已保存 '+rule.origins.length+' 个来源 · 自动匹配 '+(status.auto?.autoMatched||0)+' 台'+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
+ const stamp=JSON.stringify([rule,data.candidates])
+ if(dirty||stamp===current)return
+ current=stamp
+ grouped=new Map(rule.origins.map(v=>[v,[]]))
+ for(const entry of data.candidates){
+  const origin=new URL(entry.url).origin
+  if(!grouped.has(origin))grouped.set(origin,[])
+  grouped.get(origin).push(entry)
+ }
+ el('providers').replaceChildren()
+ if(!grouped.size)el('providers').textContent='暂无候选来源，可在下方添加一份多频道订阅。'
+ for(const [origin,lines] of grouped){
+  const label=document.createElement('label'),box=document.createElement('input'),hint=document.createElement('small')
+  box.type='checkbox';box.value=origin;box.checked=rule.origins.includes(origin)
+  hint.textContent=[...new Set(lines.map(line=>names.get(line.id)))].join('、')||'当前未发现匹配频道'
+  label.append(box,origin,hint)
+  el('providers').append(label)
+ }
+ if(rule.until){
+  const d=new Date(rule.until)
+  el('expires').value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+ }
+ preview()
+}
+el('batch').oninput=()=>{dirty=true;preview()}
+for(const id of ['all','none'])el(id).onclick=()=>{
+ dirty=true
+ for(const b of el('providers').querySelectorAll('input'))b.checked=id==='all'
+ preview()
+}
+el('batch').onsubmit=e=>{
+ e.preventDefault()
+ const origins=selected()
+ if(origins.length&&!confirm('确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
+ update({action:'providers',origins,until:origins.length?new Date(el('expires').value).toISOString():null})
+}
 function render(data,status){
+ providers(data,status)
  el('summary').textContent=data.rows.length+' 条后台配置 · 每 5 秒刷新'
  for(const key of ['rows','candidates','diagnostics'])el(key).replaceChildren()
  if(!data.rows.length)el('rows').textContent='暂无后台配置。文件导入的线路在下方诊断中显示。'
@@ -63,8 +111,9 @@ async function update(change){
   if(!response.ok)throw Error(({401:'管理密钥无效',503:'后台未初始化，请先运行 setup-admin.sh',409:'线路重复或已被修改'})[response.status]||'保存或读取失败，请检查地址、域名、到期时间和权限。')
   const data=await response.json()
   const status=await (await fetch('/api/status')).json()
+  if(change?.action==="providers"){dirty=false;current=""}
   render(data,status)
-  if(change){reset();message('已保存，后台正在检测。')}
+  if(change){if(!change.action)reset();message('已保存，后台正在检测。')}
   el('login').hidden=true
   document.querySelector('main').hidden=false
   if(!timer)timer=setInterval(()=>update(),5000)

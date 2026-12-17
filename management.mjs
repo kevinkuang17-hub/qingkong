@@ -4,6 +4,19 @@ import {ids} from './directory.mjs'
 import {external} from './network.mjs'
 import {candidates} from './auto.mjs'
 const path='private/lines.json'
+const policyFile='private/providers.json'
+export function providers(){
+ return fs.existsSync(policyFile)?JSON.parse(fs.readFileSync(policyFile,'utf8')):{origins:[]}
+}
+export function saveProviders(change){
+ const existing=providers()
+ const allowed=new Set([...existing.origins,...candidates().map(c=>new URL(c.url).origin)])
+ if(!Array.isArray(change.origins)||change.origins.some(v=>!allowed.has(v)||external(v).origin!==v))throw Error()
+ if(change.origins.length&&!(Date.parse(change.until)>Date.now()))throw Error()
+ const rule={origins:[...new Set(change.origins)],until:change.origins.length?new Date(change.until).toISOString():null}
+ fs.writeFileSync(policyFile+'.tmp',JSON.stringify(rule),{mode:0o600})
+ fs.renameSync(policyFile+'.tmp',policyFile)
+}
 export function entries(){
  return fs.existsSync(path)?JSON.parse(fs.readFileSync(path,'utf8')):[]
 }
@@ -38,6 +51,8 @@ export async function admin(q,r,report){
    q.setEncoding('utf8')
    for await(const p of q){body+=p;if(body.length>32768)return fail(413)}
    const change=JSON.parse(body)
+   if(change.action==='providers')saveProviders(change)
+   else{
    const rows=entries()
    const index=rows.findIndex(x=>x.key===change.key)
    if(change.key&&index<0)return fail(409)
@@ -51,7 +66,8 @@ export async function admin(q,r,report){
    if(rows.length>120||rows.filter(x=>x.id==='subscription').length>12)return fail(400)
    fs.writeFileSync(path+'.tmp',JSON.stringify(rows),{mode:0o600})
    fs.renameSync(path+'.tmp',path)
+   }
   }else if(q.method!=='GET')return fail(405)
-  r.end(JSON.stringify({rows:entries(),candidates:candidates(),report:report()}))
+  r.end(JSON.stringify({rows:entries(),providers:providers(),candidates:candidates(),report:report()}))
  }catch{fail(400)}
 }

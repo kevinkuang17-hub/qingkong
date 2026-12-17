@@ -2,12 +2,23 @@
 <title>晴空电视 · 直播源管理</title>
 <style>
 *{box-sizing:border-box}body{background:#0b1018;color:#edf4fd;font:15px/1.6 system-ui;margin:0 auto;max-width:1080px;padding:24px}a,output{color:#b2f57c}output{display:block;min-height:30px}section,details{padding:20px;border:1px solid #2d3c50;border-radius:16px;background:#121b28;margin-bottom:20px}h1,h2{margin:0 0 16px}h2{font-size:18px}small,p{color:#b5c4d7}input,select,button{font:inherit;border:1px solid #354357;border-radius:9px;padding:9px 12px;color:inherit;background:#1e2b3c}input,select{display:block;width:100%;margin:4px 0 12px}button,summary{cursor:pointer}button{margin:4px 6px 4px 0}button[type=submit]{background:#b2f57c;color:#122215;font-weight:bold}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{padding:12px 0;border-top:1px solid #354357;overflow-wrap:anywhere}article small{display:block}header{display:flex;justify-content:space-between;align-items:baseline}#login{max-width:480px;margin:48px auto}summary{font-weight:bold}@media(max-width:600px){.row{display:block}body{padding:14px}h1{font-size:22px}}
+#providers label{display:block;border-top:1px solid #354357;padding:10px 0;overflow-wrap:anywhere}#providers small{display:block;margin-left:26px}input[type=checkbox]{display:inline;width:auto;margin:0 10px 0 0;accent-color:#b2f57c}#coverage{color:#b2f57c}
 </style>
 <header><h1>晴空电视 · 直播源管理</h1><a href="/">返回观看</a></header>
 <output id="message" role="status"></output>
 <section id="login"><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" required></label><button type="submit">进入管理</button></form><p>在服务器运行 ./setup-admin.sh 获取密钥。关闭或刷新本页后需重新登录。</p></section>
 <main hidden>
 <header><p id="summary"></p><button id="logout">退出</button></header>
+<section><h2>自动匹配频道</h2>
+<p>选择有整组转播权限的可信来源。系统每 15 分钟同步这些来源的新频道和地址，按频道去重并检测。加入新域名需要再次确认。</p>
+<form id="batch">
+<button id="all" type="button">全选当前来源</button><button id="none" type="button">清空选择</button>
+<div id="providers"></div>
+<p id="coverage"></p>
+<label>整组授权截止时间（本地时区）<input type="datetime-local" id="expires"></label>
+<button type="submit">保存自动匹配规则</button>
+<small id="saved"></small>
+</form></section>
 <section><h2 id="title">添加线路或订阅</h2>
 <form id="edit" autocomplete="off">
 <div class="row"><label>接入对象<select id="channel"></select></label><label>优先级<select id="priority"><option value="1">主线路</option><option value="2">备用线路</option></select></label></div>
@@ -18,7 +29,7 @@
 <div><button type="submit">保存并检测</button><button type="button" id="cancel">取消编辑</button></div>
 </form></section>
 <section><h2>已配置的线路和订阅</h2><div id="rows"></div></section>
-<details><summary id="cTitle">公开目录候选</summary><p>这些地址未经验证。确认转播权限后可填入表单。系统不会直接发布候选地址。</p><div id="candidates"></div></details>
+<details><summary id="cTitle">公开目录候选</summary><p>已设置自动匹配的来源无需逐条填写。这里只用于查看候选和手动指定单条线路。</p><div id="candidates"></div></details>
 <section><h2>频道诊断</h2><div id="diagnostics"></div></section>
 </main>
 <script src="/channels.js"></script><script src="/admin.js"></script></html>
