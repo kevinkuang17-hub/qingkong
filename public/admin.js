@@ -48,7 +48,8 @@ function preview(){
 function providers(data,status){
  const rule=data.providers
  el('saved').textContent=' 已保存 '+rule.origins.length+' 个来源 · 自动匹配 '+(status.auto?.autoMatched||0)+' 台'+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
- const stamp=JSON.stringify([rule,data.candidates])
+ const needed=(data.report.directory?.lines||[]).filter(x=>x.needed).map(x=>[x.provider,x.needed])
+ const stamp=JSON.stringify([rule,data.candidates,needed])
  if(dirty||stamp===current)return
  current=stamp
  grouped=new Map(rule.origins.map(v=>[v,[]]))
@@ -57,6 +58,7 @@ function providers(data,status){
   if(!grouped.has(origin))grouped.set(origin,[])
   grouped.get(origin).push(entry)
  }
+ el('cdnChoices').replaceChildren()
  el('providers').replaceChildren()
  if(!grouped.size)el('providers').textContent='暂无候选来源，可在下方添加一份多频道订阅。'
  for(const [origin,lines] of grouped){
@@ -65,6 +67,14 @@ function providers(data,status){
   hint.textContent=[...new Set(lines.map(line=>names.get(line.id)))].join('、')||'当前未发现匹配频道'
   label.append(box,origin,hint)
   el('providers').append(label)
+  const saved=rule.cdns?.[origin]||[]
+  for(const target of new Set([...saved,...needed.filter(([o])=>o===origin).map(([,t])=>t)])){
+   const option=document.createElement('label'),input=document.createElement('input')
+   input.type='checkbox';input.dataset.provider=origin;input.value=target;input.checked=saved.includes(target)
+   option.style.overflowWrap='anywhere'
+   option.append(input,'允许分发地址（整组频道） '+origin+' → '+target)
+   el('cdnChoices').append(option)
+  }
  }
  if(rule.until){
   const d=new Date(rule.until)
@@ -82,7 +92,9 @@ el('batch').onsubmit=e=>{
  e.preventDefault()
  const origins=selected()
  if(origins.length&&!confirm('确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
- update({action:'providers',origins,until:origins.length?new Date(el('expires').value).toISOString():null})
+ const cdns={}
+ for(const box of el('cdnChoices').querySelectorAll('input:checked'))(cdns[box.dataset.provider]??=[]).push(box.value)
+ update({action:'providers',origins,cdns,until:origins.length?new Date(el('expires').value).toISOString():null})
 }
 function render(data,status){
  providers(data,status)

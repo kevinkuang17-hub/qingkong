@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
 import {feeds} from './feeds.mjs'
 import {entries,providers} from './management.mjs'
-import {request,permitted,readText} from './network.mjs'
+import {request,checkTarget,readText} from './network.mjs'
 
 export const config=Object.create(null)
 const valid=s=>s&&Date.parse(s.until)>Date.now()
@@ -23,7 +23,7 @@ function reason(e){
  if(e.name==='AbortError'||e.name==='TimeoutError'||e.code==='ETIMEDOUT')return '连接超时'
  if(/CERT|TLS|SSL/.test(e.code||''))return '证书验证失败'
  if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '域名解析失败'
- return ({blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
+ return ({redirect:'重定向次数过多',downgrade:'拒绝降级至 HTTP',blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
 }
 export async function measure(s,send=request){
  const signal=AbortSignal.timeout(7500)
@@ -31,17 +31,19 @@ export async function measure(s,send=request){
  let url=new URL(s.url)
  try{
   for(let i=0;i<3;i++){
-   const body=(await readText(await send(url,{signal,own:s.own}))).trim()
+   const response=await send(url,{signal,own:s.own,source:s})
+   if(response.url)url=new URL(response.url)
+   const body=(await readText(response)).trim()
    if(!body.startsWith('#EXTM3U'))throw Error('format')
    const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
    const master=body.includes('#EXT-X-STREAM-INF:')
    if(!refs.length||!master&&!body.includes('#EXTINF:'))throw Error('empty')
    for(const ref of [...refs,...Array.from(body.matchAll(/URI="([^"]+)"/g),m=>m[1])]){
-    if(!permitted(s,new URL(ref,url)))throw Error('cdn')
+    checkTarget(s,new URL(ref,url))
    }
    url=new URL(master?refs[0]:refs.at(-1),url)
    if(master)continue
-   const res=await send(url,{signal,own:s.own,headers:{Range:'bytes=0-65535'}})
+   const res=await send(url,{signal,own:s.own,source:s,headers:{Range:'bytes=0-65535'}})
    const type=res.headers.get('content-type')||''
    let size=0
    for await(const chunk of res.body){
@@ -54,7 +56,7 @@ export async function measure(s,send=request){
    return {ok:true,ms,kbps:Math.round(size*8/ms)}
   }
   throw Error('format')
- }catch(e){return {ok:false,reason:reason(e)}}
+ }catch(e){return {ok:false,reason:reason(e),...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
 }
 export function report(){
  const rows={}
@@ -76,7 +78,7 @@ async function probe(id,lines,keep){
  const active=lines.filter(valid)
  const force=urgent.delete(id)
  const checked=[]
- if(active.length&&!old)details[id]={state:'checking'}
+ if(active.length&&!old&&!before.count)details[id]={state:'checking',count:active.length}
  for(const s of active){
   const key=id+fingerprint(s)
   keep.add(key)

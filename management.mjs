@@ -14,6 +14,12 @@ export function saveProviders(change){
  if(!Array.isArray(change.origins)||change.origins.some(v=>!allowed.has(v)||external(v).origin!==v))throw Error()
  if(change.origins.length&&!(Date.parse(change.until)>Date.now()))throw Error()
  const rule={origins:[...new Set(change.origins)],until:change.origins.length?new Date(change.until).toISOString():null}
+ rule.cdns={}
+ for(const origin of rule.origins){
+  const list=(change.cdns??existing.cdns)?.[origin]??[]
+  if(!Array.isArray(list)||list.length>30||list.some(v=>typeof v!=='string'||external(v).origin!==v))throw Error()
+  if(list.length)rule.cdns[origin]=[...new Set(list)]
+ }
  fs.writeFileSync(policyFile+'.tmp',JSON.stringify(rule),{mode:0o600})
  fs.renameSync(policyFile+'.tmp',policyFile)
 }

@@ -98,6 +98,7 @@ export function matchProviders(items,rule,now=Date.now()){
   const url=new URL(item.url)
   if(!allowed.has(url.origin))continue
   const line={url:url.href,until:rule.until}
+  if(rule.cdns?.[url.origin]?.length)line.origins=rule.cdns[url.origin]
   const head=map[item.id]
   if(!head)map[item.id]=line
   else if(head.url!==line.url){

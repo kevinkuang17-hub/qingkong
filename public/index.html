@@ -19,7 +19,7 @@ const $=s=>document.querySelector(s),hero=$('.hero')
 let tab=0,fav=[],live=[],hls
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 let state='loading',health={},playing=null,refreshing=false
-const labels={empty:'待接入',checking:'检测中',online:'源可达',expired:'已到期',offline:'暂不可用',unstable:'连接不稳',fallback:'已切换线路'}
+const labels={empty:'暂无线路',checking:'检测中',online:'源可达',expired:'已到期',offline:'已配置 · 检测失败',unstable:'连接不稳',fallback:'已切换线路'}
 function showHealth(data){
  const a=data.auto
  if(a)$("#auto").textContent=(a.checked?"公开目录 "+a.directories+"/3 · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
@@ -97,11 +97,12 @@ async function refresh(){
   const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)})
   const data=await response.json()
   if(!response.ok||!Array.isArray(data.channels))throw Error()
+  const configured=data.channels.filter(x=>x.count>0).length
   const before=health[playing]?.version
   const previous=JSON.stringify(channels.map(availability))
   health=Object.fromEntries(data.channels.map(item=>[item.id,item]))
   live=channels.map(c=>c[0]).filter(id=>['online','unstable','fallback'].includes(health[id]?.state))
-  $('#totals').textContent='目录共 '+channels.length+' 个频道，订阅包含 '+live.length+' 个已接入频道。'+(live.length?'':'当前播放列表为空。')
+  $('#totals').textContent='目录共 '+channels.length+' 台 · 已配置 '+configured+' 台 · 可播放 '+live.length+' 台。'+(live.length?'':'当前播放列表为空。')
   showHealth(data)
   if(playing&&playing!=='demo'){
    if(!live.includes(playing)&&$("video")){
@@ -111,7 +112,7 @@ async function refresh(){
    }else if(live.includes(playing)&&before!==health[playing]?.version)play(playing,true)
   }
   state='ready'
-  $('#status').textContent=live.length?'已接入 '+live.length+' 个频道':'尚未接入直播源，可使用测试片检查播放器。'
+  $('#status').textContent=configured?'已配置 '+configured+' 台 · 可播放 '+live.length+' 台 · 详情见频道监测':'尚未接入直播源，可使用测试片检查播放器。'
   if(previous===JSON.stringify(channels.map(availability)))return
  }catch{
   if(state==='loading')state='error';$('#sync').textContent='连接失败，显示上次状态。';$('#status').textContent='频道状态获取失败，请重试。'

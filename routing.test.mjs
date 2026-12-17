@@ -32,3 +32,35 @@ test('primary, failover, recovery, fastest peer and expiry',()=>{
  lines[1].source.until='2020-01-01'
  assert.equal(choose(lines),lines[0])
 })
+
+test('media redirects require provider-specific approval and resolve relative segments from final playlist',async t=>{
+ const http=(await import('node:http')).default
+ const {Readable}=await import('node:stream')
+ const {matchProviders}=await import('./auto.mjs')
+ const origin=new URL(source.url).origin
+ const items=[{id:'cctv2',url:source.url},{id:'cctv3',url:origin+'/b.m3u8'}]
+ const media='http://media.example'
+ const approved=matchProviders(items,{origins:[origin],until,cdns:{[origin]:[media]}})
+ const seen=[]
+ let location=media+'/live/index.m3u8?key=private'
+ t.mock.method(http,'get',(u,opts,cb)=>{
+  seen.push(u.pathname)
+  const res=Readable.from([u.pathname.endsWith('.ts')?Buffer.alloc(188):Buffer.from('#EXTM3U\n#EXTINF:5,\npart.ts')])
+  res.statusCode=u.origin===origin?302:200
+  res.headers=res.statusCode===302?{location}:{}
+  cb(res)
+  return res
+ })
+ const denied=await measure(source)
+ assert.equal(denied.needed,media)
+ assert.equal(denied.provider,origin)
+ assert.deepEqual(seen,['/a.m3u8'])
+ for(const s of Object.values(approved)){
+  assert.equal((await measure(s)).ok,true)
+  assert.equal(seen.at(-1),'/live/part.ts')
+ }
+ location='http://127.0.0.1/blocked'
+ assert.equal((await measure(approved.cctv2)).reason,'禁止访问内网')
+ location='/loop'
+ assert.equal((await measure(approved.cctv3)).reason,'重定向次数过多')
+})

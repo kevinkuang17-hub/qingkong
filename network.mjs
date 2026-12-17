@@ -28,15 +28,41 @@ export function permitted(s,u){
  if(s.own)return u.origin===root.origin&&u.pathname.startsWith(new URL('.',root).pathname)
  return u.origin===root.origin||!!s.origins?.includes(u.origin)
 }
-export async function request(value,{signal,headers={},own=false}={}){
+export function checkTarget(source,target){
+ if(!source.own)external(target)
+ if(!permitted(source,target))throw Object.assign(Error('cdn'),{needed:target.origin})
+ return target
+}
+export async function request(value,{signal,headers={},own=false,source}={}){
+ if(!own&&source){
+  let url=external(value)
+  for(let hops=0;hops<=4;hops++){
+   checkTarget(source,url)
+   const result=await getOnce(url,{signal,headers,follow:true})
+   if(!result.location)return result
+   const next=external(new URL(result.location,url))
+   if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
+   url=next
+  }
+  throw Error('redirect')
+ }
+ return getOnce(value,{signal,headers,own})
+}
+function getOnce(value,{signal,headers,own,follow}){
  if(own)return fetch(value,{signal,headers,redirect:'error'})
  const u=external(value)
  const client=u.protocol==='https:'?https:http
  return new Promise((resolve,reject)=>{
   client.get(u,{lookup,signal,headers,agent:false,family:4},res=>{
    const status=res.statusCode
+   if([301,302,303,307,308].includes(status)&&res.headers.location){
+    res.destroy()
+    if(!follow)reject(Error('HTTP '+status))
+    else resolve({location:res.headers.location})
+    return
+   }
    if(status<200||status>=300){res.destroy();reject(Error('HTTP '+status));return}
-   resolve({ok:true,status,headers:new Headers(res.headers),body:Readable.toWeb(res)})
+   resolve({url:u.href,ok:true,status,headers:new Headers(res.headers),body:Readable.toWeb(res)})
   }).on('error',reject)
  })
 }

@@ -92,14 +92,15 @@ http.createServer(async(q,r)=>{
  r.on('close',()=>cancel.abort())
  const headers={}
  if(/^bytes=\d+-\d*$/.test(q.headers.range))headers.Range=q.headers.range
- const up=await request(url,{own:source.own,headers,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(20000)])})
+ const up=await request(url,{source,own:source.own,headers,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(20000)])})
  if(!up.ok){await up.body?.cancel();return r.writeHead(up.status).end()}
  const type=up.headers.get('content-type')||''
- if(match||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
+ const base=new URL(up.url||url)
+ if(match||base.pathname.endsWith('.m3u8')||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
  const body=await readText(up)
  if(!body.startsWith('#EXTM3U'))throw Error()
  function local(ref){
- const next=new URL(ref,url)
+ const next=new URL(ref,base)
  if(!permitted(source,next)||config[id]&&config[id].url!==source.url)throw Error()
  return register(id,next)
  }
