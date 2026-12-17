@@ -1,0 +1,13 @@
+http:
+  routers:
+    tv:
+      rule: 'Host(`{{ env "TV_DOMAIN" }}`)'
+      entryPoints: [secure]
+      service: tv
+      tls:
+        certResolver: le
+  services:
+    tv:
+      loadBalancer:
+        servers:
+          - url: http://web:80

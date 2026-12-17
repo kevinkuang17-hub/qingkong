@@ -1,0 +1,30 @@
+services:
+  edge:
+    image: traefik:v3.6
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "${TLS_BIND:-0.0.0.0}:${TLS_PORT:-19443}:8443"
+    environment:
+      NO_PROXY: web,localhost,127.0.0.1
+      no_proxy: web,localhost,127.0.0.1
+      CF_DNS_API_TOKEN_FILE: /run/secrets/cloudflare
+      TV_DOMAIN: ${TV_DOMAIN:?set TV_DOMAIN}
+    secrets:
+      - cloudflare
+    volumes:
+      - ./routes.yml:/etc/traefik/routes.yml:ro
+      - acme:/acme
+    command:
+      - --entrypoints.secure.address=:8443
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/acme/acme.json
+      - --certificatesresolvers.le.acme.dnschallenge.provider=cloudflare
+      - --certificatesresolvers.le.acme.caserver=${ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+secrets:
+  cloudflare:
+    file: ${CF_TOKEN_PATH:-/etc/qingkong/cloudflare.token}
+volumes:
+  acme:

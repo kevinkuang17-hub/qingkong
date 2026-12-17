@@ -49,3 +49,14 @@ location / {
 ```
 
 如果现有代理运行在独立 Docker 容器中，可将代理容器加入 qingkong-tv_default 网络，使用 http://qingkong-tv-web-1:80 作为上游。重建代理时需要保留该网络连接。更新项目时在仓库目录执行 git pull --ff-only && ./deploy.sh && docker compose restart app web 。本地 sources.json 和 .env 已排除在 Git 之外，不要提交凭据。
+
+## 处理端口冲突
+
+宿主机已有反向代理时执行 `./deploy.sh --auto-port`。该选项限定本机访问，保留可用端口，遇到占用则依次尝试 19090 至 19100，将成功的 TV_BIND 和 TV_PORT 保存到 .env。运行 `docker compose port web 80` 查看实际地址。使用现有 HTTPS 站点转发到脚本输出的 Web 地址。Cloudflare 回源到已有站点的 HTTPS 443，避免直接指向本机回环端口。若代理也在 Docker 内，按上方网络方案连接。
+
+## Cloudflare 独立 HTTPS 回源与自动续签
+
+可选方案，适合主机 80 和 443 已占用。以 root 执行 `./setup-https.sh tv.example.com`，按提示输入邮箱和 Cloudflare API Token。授权仅限所属区域的 Zone DNS Edit 和 Zone Read。令牌保存在 /etc/qingkong/cloudflare.token，勿提交到 Git。后续执行 ./https.sh 启动或更新。Traefik 使用 DNS-01 自动申请及续签 Let's Encrypt 证书，保留 acme 命名卷和令牌。不要执行 down -v。
+
+防火墙和云安全组允许 Cloudflare 来源访问 TCP 19443。DNS 橙云指向源站，Origin Rules 仅对该主机名覆盖目的端口 19443，保持 Host 和 SNI 不变。对该主机名启用 Full (strict)，避免改动其他站点。浏览器仍访问标准 HTTPS。若需更换回源端口，在 .env 设置 TLS_PORT，并同步修改规则和防火墙。
+检查签发日志用 docker compose -f compose.yaml -f compose.tls.yaml logs --tail=50 edge 。用 curl --resolve tv.example.com:19443:127.0.0.1 https://tv.example.com:19443/api 验证证书及源站，替换两处域名。启动完成不代表证书已签发。
