@@ -9,8 +9,10 @@ dialog{background:#141c28;color:white;width:min(92vw,440px);border:1px solid #37
 <footer><span>官方平台的节目、画质与可用地区以其页面为准</span><button id="test">▷ 高清播放测试</button></footer></main>
 <dialog id="gd" aria-labelledby="gdtitle">
 <div class="row"><h2 id="gdtitle">广东体育</h2><form method="dialog"><button>关闭</button></form></div>
-<p>部分节目仅在电视端播出。如果荔枝网提示“请在电视端观看”，请在电视上收看广东体育频道，或查找已发布的节目视频。</p>
-<a class="main" target="_blank" rel="noopener noreferrer" href="https://www.gdtv.cn/search?key=体育世界">查找《体育世界》视频 ↗</a>
+<p>荔枝网提示“请在电视端观看”时，可试试广东体育官方 App 的「电视」栏目，查看直播或回看。App 可免费下载，部分赛事仍可能仅限电视端。</p>
+<a class="main" target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/cn/app/%E5%B9%BF%E4%B8%9C%E4%BD%93%E8%82%B2/id1457548763">iPhone · 广东体育+ ↗</a>
+<a target="_blank" rel="noopener noreferrer" href="https://app.mi.com/details?id=com.touchtv.gdsports">安卓 · 广东体育（小米应用商店）↗</a>
+<a target="_blank" rel="noopener noreferrer" href="https://www.gdtv.cn/search?key=体育世界">查找《体育世界》视频 ↗</a>
 <a id="gdChannel" target="_blank" rel="noopener noreferrer">打开荔枝网频道页 ↗</a>
 <small>频道页下方有“精彩回顾”。视频不一定包含当前赛事。</small>
 </dialog>
@@ -30,7 +32,7 @@ return live.includes(c[0])?'<button class="play" data-play="'+c[0]+'">'+label+'<
 function poster(){
 hls?.destroy();hls=null
 const c=channels.find(c=>c[3]===tab)||channels[0]
-hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+(live.includes(c[0])?'站内直播 · 自动匹配画质':gdLimited(c)?'部分节目仅限电视端，网页可查找节目视频。':'前往官方平台观看'+(tab===1||tab===2?'，进入后请选择频道':''))+'</p>'+watch(c,live.includes(c[0])?'▶　立即播放':gdLimited(c)?'查看观看方式':'▶　官方观看　↗')+'</div>'
+hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+(live.includes(c[0])?'站内直播 · 自动匹配画质':gdLimited(c)?'查看官方 App 直播和网页回看，部分节目仅限电视端。':'前往官方平台观看'+(tab===1||tab===2?'，进入后请选择频道':''))+'</p>'+watch(c,live.includes(c[0])?'▶　立即播放':gdLimited(c)?'查看观看方式':'▶　官方观看　↗')+'</div>'
 $('.poster :is(a,button)').className='main'
 }
 function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace(/[\s-]/g,'').replace(/[臺視門澳資訊電]/g,x=>({'臺':'台','視':'视','門':'门','澳':'澳','資':'资','訊':'讯','電':'电'})[x])}
