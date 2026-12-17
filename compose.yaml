@@ -1,0 +1,24 @@
+name: qingkong-tv
+services:
+  app:
+    image: node:22-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node","server.mjs"]
+    volumes:
+      - .:/app:ro
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+  web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${TV_BIND:-127.0.0.1}:${TV_PORT:-18081}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro

@@ -1,0 +1,7 @@
+.env*
+sources.json
+*.pem
+*.key
+*.log
+*.zip
+node_modules/
