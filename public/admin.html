@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>晴空电视 · 直播源管理</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1018;color:#edf4fd;font:15px/1.6 system-ui;margin:0 auto;max-width:1080px;padding:24px}a,output{color:#b2f57c}output{display:block;min-height:30px}section,details{padding:20px;border:1px solid #2d3c50;border-radius:16px;background:#121b28;margin-bottom:20px}h1,h2{margin:0 0 16px}h2{font-size:18px}small,p{color:#b5c4d7}input,select,button{font:inherit;border:1px solid #354357;border-radius:9px;padding:9px 12px;color:inherit;background:#1e2b3c}input,select{display:block;width:100%;margin:4px 0 12px}button,summary{cursor:pointer}button{margin:4px 6px 4px 0}button[type=submit]{background:#b2f57c;color:#122215;font-weight:bold}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{padding:12px 0;border-top:1px solid #354357;overflow-wrap:anywhere}article small{display:block}header{display:flex;justify-content:space-between;align-items:baseline}#login{max-width:480px;margin:48px auto}summary{font-weight:bold}@media(max-width:600px){.row{display:block}body{padding:14px}h1{font-size:22px}}
+</style>
+<header><h1>晴空电视 · 直播源管理</h1><a href="/">返回观看</a></header>
+<output id="message" role="status"></output>
+<section id="login"><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" required></label><button type="submit">进入管理</button></form><p>在服务器运行 ./setup-admin.sh 获取密钥。关闭或刷新本页后需重新登录。</p></section>
+<main hidden>
+<header><p id="summary"></p><button id="logout">退出</button></header>
+<section><h2 id="title">添加线路或订阅</h2>
+<form id="edit" autocomplete="off">
+<div class="row"><label>接入对象<select id="channel"></select></label><label>优先级<select id="priority"><option value="1">主线路</option><option value="2">备用线路</option></select></label></div>
+<label>HLS 直播地址或 HTTPS 订阅地址<input id="url" type="url" required placeholder="https://media.example.org/live/index.m3u8"></label>
+<label>允许的媒体与 CDN 来源（订阅必填，多个用空格分隔）<input id="origins" placeholder="https://a.example.org https://b.example.org"></label>
+<label>授权截止时间（本地时区）<input id="until" type="datetime-local" required></label>
+<small>仅添加有权转播的可信来源。HTTP 为明文传输，请勿包含密钥。订阅支持 M3U 和 JSON。跨域分片需填写完整来源，含协议和非默认端口。</small>
+<div><button type="submit">保存并检测</button><button type="button" id="cancel">取消编辑</button></div>
+</form></section>
+<section><h2>已配置的线路和订阅</h2><div id="rows"></div></section>
+<details><summary id="cTitle">公开目录候选</summary><p>这些地址未经验证。确认转播权限后可填入表单。系统不会直接发布候选地址。</p><div id="candidates"></div></details>
+<section><h2>频道诊断</h2><div id="diagnostics"></div></section>
+</main>
+<script src="/channels.js"></script><script src="/admin.js"></script></html>

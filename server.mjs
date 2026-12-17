@@ -7,7 +7,9 @@ import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 import {baseURL,directory,m3u,groups,channels} from './directory.mjs'
 import {feedPath} from './feeds.mjs'
-import {config,status,startMonitor} from "./monitor.mjs"
+import {request,permitted,readText} from './network.mjs'
+import {admin} from './management.mjs'
+import {config,status,startMonitor,report,fail} from "./monitor.mjs"
 const base=baseURL()
 const types={m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
@@ -37,7 +39,7 @@ function register(id,url){
 }
 function active(id){
  const s=config[id]
- return id==='demo'||((s?.own||s?.url?.startsWith('https://'))&&Date.parse(s.until)>Date.now())
+ return id==='demo'||((s?.own||/^https?:/.test(s?.url))&&Date.parse(s.until)>Date.now())
 }
 function playlist(id){
  return new URL(id==='demo'?demo:config[id].url)
@@ -47,7 +49,15 @@ http.createServer(async(q,r)=>{
  r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
+ if(path==='/api/manage')return admin(q,r,report)
  if(q.method!=='GET')return r.writeHead(405).end()
+ if(path==='/admin'||path==='/admin/'){
+  r.setHeader('X-Frame-Options','DENY')
+  r.setHeader('Referrer-Policy','no-referrer')
+  r.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  return file(r,'public/admin.html')
+ }
+ if(path==='/admin.js')return file(r,'public/admin.js')
  if(path==='/')return file(r,'public/index.html')
  if(['/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
  if(path==='/channels.js'){
@@ -69,26 +79,28 @@ http.createServer(async(q,r)=>{
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(active)))
  }
+ let source,id
  try{
  const match=path.match(/^\/live\/([a-z0-9]+)\.m3u8$/)
  const item=routes.get(path)
- const id=match?.[1]||item?.id
+ id=match?.[1]||item?.id
  if(!id||!active(id))return r.writeHead(404).end()
+ source=id==='demo'?{own:true,url:demo}:config[id]
  const root=playlist(id),url=item?.url||root
- if((item&&item.source!==config[id]?.url)||root.origin!==url.origin)throw Error()
+ if((item&&item.source!==config[id]?.url)||!permitted(source,url))return r.writeHead(404).end()
  const cancel=new AbortController()
  r.on('close',()=>cancel.abort())
  const headers={}
  if(/^bytes=\d+-\d*$/.test(q.headers.range))headers.Range=q.headers.range
- const up=await fetch(url,{redirect:'error',headers,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(20000)])})
+ const up=await request(url,{own:source.own,headers,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(20000)])})
  if(!up.ok){await up.body?.cancel();return r.writeHead(up.status).end()}
  const type=up.headers.get('content-type')||''
  if(match||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
- const body=await up.text()
+ const body=await readText(up)
  if(!body.startsWith('#EXTM3U'))throw Error()
  function local(ref){
  const next=new URL(ref,url)
- if(next.origin!==root.origin||next.username||next.password||(config[id]?.own&&!next.pathname.startsWith('/feeds/'+id+'/')))throw Error()
+ if(!permitted(source,next)||config[id]&&config[id].url!==source.url)throw Error()
  return register(id,next)
  }
  const out=body.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+local(ref)+'"'):line.trim()?local(line.trim()):'').join('\n')
@@ -98,5 +110,5 @@ http.createServer(async(q,r)=>{
  for(const h of ['content-range','accept-ranges'])if(up.headers.has(h))r.setHeader(h,up.headers.get(h))
  r.writeHead(up.status)
  await pipeline(Readable.fromWeb(up.body),r)
- }catch{if(!r.headersSent)r.writeHead(502);r.end()}
+ }catch(e){if(!r.destroyed&&e.name!=='AbortError')fail(id,source);if(!r.headersSent)r.writeHead(502);r.end()}
 }).listen(process.env.PORT||3000,'0.0.0.0')

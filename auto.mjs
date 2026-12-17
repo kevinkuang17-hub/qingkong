@@ -19,8 +19,8 @@ export function catalog(text){
   if(!id)continue
   let url
   try{url=new URL(line)}catch{continue}
-  const safe=url.protocol==='https:'&&!url.username&&!url.password&&!url.hash&&!/geo-blocked|not available|offline/i.test(info)&&url.pathname.endsWith('.m3u8')
-  result.push({id,url,safe,height:Number(info.match(/\((\d+)p\)/)?.[1]||0)})
+  const allowed=!url.username&&!url.password&&!url.hash&&!/geo-blocked|not available|offline/i.test(info)&&url.pathname.endsWith('.m3u8')
+  result.push({id,url,safe:allowed&&url.protocol==='https:',http:allowed&&url.protocol==='http:',height:Number(info.match(/\((\d+)p\)/)?.[1]||0)})
  }
  return result
 }
@@ -56,6 +56,7 @@ export function automatic(){
  const all=[...cache.values()].filter(c=>Date.now()-c.at<3600000).flatMap(c=>c.items)
  stats.matched=new Set(all.map(x=>x.id)).size
  stats.eligible=new Set(all.filter(x=>x.safe).map(x=>x.id)).size
+ stats.http=new Set(all.filter(x=>x.http).map(x=>x.id)).size
  stats.errors=0
  let rules={}
  try{
@@ -63,7 +64,7 @@ export function automatic(){
  }catch{stats.errors++}
  const out=approved(all,rules)
  stats.approved=Object.keys(out).length
- stats.pending=[...new Set(all.filter(x=>x.safe&&!out[x.id]).map(x=>x.id))]
+ stats.pending=[...new Set(all.filter(x=>(x.safe||x.http)&&!out[x.id]).map(x=>x.id))]
  const files=fs.existsSync('imports')?fs.readdirSync('imports',{withFileTypes:true})
   .filter(f=>f.isFile()&&/\.(m3u8?|json)$/i.test(f.name)).map(f=>f.name).sort():[]
  for(const file of inbox.keys())if(!files.includes(file))inbox.delete(file)
@@ -82,4 +83,9 @@ export function automatic(){
  }
  stats.files=inbox.size
  return out
+}
+
+export function candidates(){
+ return [...cache.values()].filter(c=>Date.now()-c.at<3600000).flatMap(c=>c.items)
+  .filter(x=>x.safe||x.http).map(x=>({id:x.id,url:x.url.href,height:x.height}))
 }

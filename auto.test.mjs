@@ -21,7 +21,7 @@ test('auto load, replace, malformed file recovery and removal',async()=>{
   process.chdir(dir)
   await discover(async()=>list)
   assert.deepEqual(automatic(),{})
-  assert.deepEqual(stats.pending,['cctv5'])
+  assert.deepEqual(stats.pending,['cctv5','info'])
   fs.mkdirSync('imports')
   fs.writeFileSync('auto.json',JSON.stringify({until}))
   fs.writeFileSync('imports/a.m3u','#EXTM3U\n#EXTINF:-1,广东体育\nhttps://tv.example/gd.m3u8')

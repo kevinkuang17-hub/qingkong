@@ -19,7 +19,7 @@ export function parse(text,until,origins){
   if(out[id])throw Error('重复频道 '+id)
   const url=new URL(typeof item==='string'?item:item.url)
   const expiry=item.until||until
-  if(!Number.isFinite(Date.parse(expiry))||url.protocol!=='https:'||url.username||url.password||url.hash||origins&&!origins.includes(url.origin))throw Error('请检查域名、地址和到期时间 '+id)
+  if(!Number.isFinite(Date.parse(expiry))||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash||origins&&!origins.includes(url.origin))throw Error('请检查域名、地址和到期时间 '+id)
   out[id]={url:url.href,until:expiry}
  }
  const source=text.trim()

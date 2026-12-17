@@ -3,106 +3,169 @@ import fs from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
 import {feeds} from './feeds.mjs'
-let ownOrigin
+import {entries} from './management.mjs'
+import {request,permitted,readText} from './network.mjs'
+
 export const config=Object.create(null)
-const states={},versions={},lastCheck={},failures={},attempted={}
-let remote={},sync='off',syncedAt=0,localError=false,lastPoll=0,busy=false
 const valid=s=>s&&Date.parse(s.until)>Date.now()
+const details={},subCache=new Map(),checks=new Map(),urgent=new Set()
+let ownOrigin,sync='off',syncedAt=0,localError=false,busy=false
 export function status(){
- return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>({id,state:config[id]&&!valid(config[id])?'expired':states[id]||'empty',checked:lastCheck[id],version:versions[id]}))}
+ return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
+  const row=details[id]||{state:'empty'}
+  const state=config[id]&&!valid(config[id])?'expired':row.state
+  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
+  return {id,...row,state,reason}
+ })}
 }
-async function get(url,signal,segment=false){
- const res=await fetch(url,{signal,redirect:'error',headers:segment?{Range:'bytes=0-1023'}:{}})
- if(!res.ok){await res.body?.cancel();throw Error()}
- let total=0
- const parts=[]
- for await(const chunk of res.body){
-  if(segment){
-   if(!chunk.length||/text\/html|application\/json/i.test(res.headers.get('content-type')||'')||/^\s*</.test(Buffer.from(chunk).toString('utf8',0,20)))throw Error()
-   return true
-  }
-  total+=chunk.length
-  if(total>2097152)throw Error()
-  parts.push(chunk)
- }
- if(segment)throw Error()
- return Buffer.concat(parts).toString()
+function reason(e){
+ if(/^HTTP \d{3}$/.test(e.message))return e.message
+ if(e.name==='AbortError'||e.name==='TimeoutError'||e.code==='ETIMEDOUT')return '连接超时'
+ if(/CERT|TLS|SSL/.test(e.code||''))return '证书验证失败'
+ if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '域名解析失败'
+ return ({blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
 }
-async function check(s){
- const signal=AbortSignal.timeout(6500)
+export async function measure(s,send=request){
+ const signal=AbortSignal.timeout(7500)
+ const start=performance.now()
  let url=new URL(s.url)
  try{
   for(let i=0;i<3;i++){
-   const body=(await get(url,signal)).trim()
-   if(!body.startsWith('#EXTM3U'))return false
+   const body=(await readText(await send(url,{signal,own:s.own}))).trim()
+   if(!body.startsWith('#EXTM3U'))throw Error('format')
    const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
    const master=body.includes('#EXT-X-STREAM-INF:')
-   if(!refs.length||!master&&!body.includes('#EXTINF:'))return false
-   const next=new URL(master?refs[0]:refs.at(-1),url)
-   if(next.origin!==url.origin||next.username||next.password||(s.own&&!next.pathname.startsWith(new URL('.',s.url).pathname)))return false
-   url=next
-   if(!master)return await get(url,signal,true)
+   if(!refs.length||!master&&!body.includes('#EXTINF:'))throw Error('empty')
+   for(const ref of [...refs,...Array.from(body.matchAll(/URI="([^"]+)"/g),m=>m[1])]){
+    if(!permitted(s,new URL(ref,url)))throw Error('cdn')
+   }
+   url=new URL(master?refs[0]:refs.at(-1),url)
+   if(master)continue
+   const res=await send(url,{signal,own:s.own,headers:{Range:'bytes=0-65535'}})
+   const type=res.headers.get('content-type')||''
+   let size=0
+   for await(const chunk of res.body){
+    if(!size&&(/text\/html|application\/json/i.test(type)||/^\s*</.test(Buffer.from(chunk).toString('utf8',0,20))))throw Error('segment')
+    size+=chunk.length
+    if(size>=65536)break
+   }
+   if(size<188)throw Error('segment')
+   const ms=Math.max(1,Math.round(performance.now()-start))
+   return {ok:true,ms,kbps:Math.round(size*8/ms)}
   }
- }catch{}
- return false
+  throw Error('format')
+ }catch(e){return {ok:false,reason:reason(e)}}
 }
-function mark(id,state){
- if(states[id]!==state&&!(state==='empty'&&!states[id]))console.log(new Date().toISOString(),id,state)
- states[id]=state
+export function report(){
+ const rows={}
+ for(const [key,val] of subCache)rows[key]={reason:val.reason,count:Object.keys(val.data).length,checked:val.checked}
+ for(const result of checks.values())if(result.key)(rows[result.key]??={lines:[]}).lines?.push(result)
+ return rows
 }
-function clear(id,state){
- delete config[id];delete versions[id];if(state!=='offline')delete attempted[id];failures[id]=0;mark(id,state)
+export function fail(id,source){
+ if(!source||config[id]!==source)return
+ urgent.add(id)
 }
-async function probe(id,s){
- if(!valid(s)){clear(id,s?'expired':'empty');return}
- const old=config[id]
- if(attempted[id]===s.url&&Date.now()-lastCheck[id]<(states[id]==='online'?30000:15000)){
-  if(old?.url===s.url)old.until=s.until
-  return
+function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.key])}
+export function choose(lines){
+ return lines.filter(l=>l.result.ok&&valid(l.source)).sort((a,b)=>a.source.priority-b.source.priority||a.result.ms-b.result.ms)[0]
+}
+async function probe(id,lines,keep){
+ const old=config[id],before=details[id]||{}
+ if(old&&!lines.some(s=>valid(s)&&s.key===old.key))delete config[id]
+ const active=lines.filter(valid)
+ const force=urgent.delete(id)
+ const checked=[]
+ if(active.length&&!old)details[id]={state:'checking'}
+ for(const s of active){
+  const key=id+fingerprint(s)
+  keep.add(key)
+  let result=checks.get(key)
+  if(!result||Date.now()-result.checked>=(result.ok?30000:15000)||force&&old&&s.url===old.url){
+   result={...await measure(s),id,key:s.key,checked:Date.now()}
+   checks.set(key,result)
+  }
+  checked.push({source:s,result})
  }
- attempted[id]=s.url
- if(old&&!valid(old))clear(id,'expired')
- const changed=config[id]?.url!==s.url
- if(!changed){
-  config[id]=s
-
- }else if(!config[id])mark(id,'checking')
- if(await check(s)&&valid(s)){
-  if(changed){versions[id]=randomUUID();console.log(new Date().toISOString(),id,'source-updated')}
-  config[id]=s;failures[id]=0;mark(id,'online')
- }else if(changed&&valid(config[id])&&await check(config[id])){
-  config[id].until=new Date(Math.min(Date.parse(config[id].until),Date.parse(s.until))).toISOString()
-  mark(id,'fallback')
- }else if(!changed&&!failures[id]){
-  failures[id]=1;mark(id,'unstable')
- }else clear(id,'offline')
- lastCheck[id]=Date.now()
+ const best=choose(checked)
+ const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
+ if(best){
+  const {source,result}=best
+  const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
+  Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||checked.find(x=>!x.result.ok)?.result.reason,
+   version:old&&fingerprint(old)===fingerprint(source)?before.version:randomUUID()})
+  config[id]=source
+ }else if(active.length){
+  row.state='offline'
+  row.reason=checked[0].result.reason
+  // Keep a working URL while its provider rotates to an invalid replacement.
+  const replacement=active.find(s=>old&&s.key===old.key&&s.url!==old.url&&s.key&&!s.own&&s.key!=='import'&&s.key!=='local'&&subCache.has(s.key))
+  if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await measure(old)).ok){
+   old.until=new Date(Math.min(Date.parse(old.until),Date.parse(replacement.until))).toISOString()
+   row.state='fallback';row.version=before.version;row.reason='新地址异常，沿用旧源'
+  }else delete config[id]
+ }else delete config[id]
+ if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
+ details[id]=row
+}
+async function subscription(s){
+ const prev=subCache.get(s.key)
+ const stamp=JSON.stringify(s)
+ if(prev?.stamp===stamp&&Date.now()-prev.checked<30000)return prev
+ let data={},error
+ try{
+  if(new URL(s.url).protocol!=='https:'||!Array.isArray(s.origins))throw Error()
+  const raw=await readText(await request(s.url,{signal:AbortSignal.timeout(8000)}))
+  try{
+   const parsed=parse(raw,s.until,s.origins)
+   if(parsed.skipped.length&&!Object.keys(parsed.out).length)throw Error()
+   data=parsed.out
+  }catch{throw Error('list')}
+  for(const entry of Object.values(data)){
+   entry.until=new Date(Math.min(Date.parse(entry.until),Date.parse(s.until))).toISOString()
+   Object.assign(entry,{origins:s.origins,priority:s.priority,key:s.key})
+  }
+ }catch(e){
+  error=reason(e)
+  if(prev?.stamp===stamp)data=prev.data
+ }
+ const record={stamp,data,reason:error,checked:Date.now()}
+ subCache.set(s.key,record)
+ return record
 }
 async function poll(){
  if(busy)return
  busy=true
  try{
-  if(!fs.existsSync('subscription.json')){remote={};sync='off';lastPoll=0;syncedAt=0}
-  else if(Date.now()-lastPoll>=30000){
-   lastPoll=Date.now()
-   try{
-    const sub=JSON.parse(fs.readFileSync('subscription.json','utf8'))
-    const link=new URL(sub.url)
-    if(link.protocol!=='https:'||!Array.isArray(sub.origins)||!valid(sub))throw Error()
-    const data=parse(await get(link,AbortSignal.timeout(8000)),sub.until,sub.origins)
-    if(data.skipped.length&&!Object.keys(data.out).length)throw Error()
-    for(const obj of Object.values(data.out))obj.until=new Date(Math.min(Date.parse(obj.until),Date.parse(sub.until))).toISOString()
-    remote=data.out;syncedAt=Date.now();sync='ok'
-   }catch{if(sync!=='error')console.error('subscription failed');sync='error'}
-  }
-  discover(get)
-  const all={...automatic(),...remote,...local(),...feeds(ownOrigin)}
+  discover(async(url,signal)=>readText(await fetch(url,{signal,redirect:'error'})))
   localError=false
-  const queue=[...ids]
+  function read(fn,fallback){try{return fn()}catch{localError=true;return fallback}}
+  const rows=read(entries,[])
+  if(fs.existsSync('subscription.json')){
+   const old=read(()=>JSON.parse(fs.readFileSync('subscription.json','utf8')),null)
+   if(old)rows.push({...old,id:'subscription',priority:1,key:'subscription'})
+  }
+  const subscriptions=rows.filter(s=>s.id==='subscription'&&valid(s))
+  for(const k of subCache.keys())if(!subscriptions.some(s=>s.key===k))subCache.delete(k)
+  const lists=await Promise.all(subscriptions.map(subscription))
+  sync=!lists.length?'off':lists.some(l=>l.reason)?'error':'ok'
+  if(sync==='ok')syncedAt=Math.max(...lists.map(l=>l.checked))
+  if(sync==='off')syncedAt=0
+  const pools=Object.fromEntries(ids.map(id=>[id,[]]))
+  function add(map,priority,key){
+   for(const [id,line] of Object.entries(map))if(pools[id])pools[id].push({priority,key,...line})
+  }
+  add(feeds(ownOrigin),0,'local-feed')
+  add(read(local,{}),1,'local')
+  for(const s of rows)if(s.id!=='subscription')add({[s.id]:s},s.priority,s.key)
+  for(const l of lists)add(l.data,1,'subscription')
+  add(read(automatic,{}),3,'import')
+  const queue=[...ids],keep=new Set()
   await Promise.all(Array.from({length:6},async()=>{
-   while(queue.length){const id=queue.shift();await probe(id,all[id])}
+   while(queue.length){const id=queue.shift();await probe(id,pools[id],keep)}
   }))
- }catch{if(!localError)console.error('invalid local configuration');localError=true}
+  for(const key of checks.keys())if(!keep.has(key))checks.delete(key)
+ }catch{localError=true}
  finally{busy=false}
 }
 export function startMonitor(origin){
