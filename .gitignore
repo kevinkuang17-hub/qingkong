@@ -11,3 +11,6 @@ node_modules/
 *.json
 !sources.example.json
 sources.json.*
+
+imports/*
+!imports/.gitkeep

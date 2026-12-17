@@ -1,3 +1,4 @@
+import {automatic,discover,stats} from './auto.mjs'
 import fs from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
@@ -6,7 +7,7 @@ const states={},versions={},lastCheck={},failures={},attempted={}
 let remote={},sync='off',syncedAt=0,localError=false,lastPoll=0,busy=false
 const valid=s=>s&&Date.parse(s.until)>Date.now()
 export function status(){
- return {sync,syncedAt,localError,channels:ids.map(id=>({id,state:config[id]&&!valid(config[id])?'expired':states[id]||'empty',checked:lastCheck[id],version:versions[id]}))}
+ return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>({id,state:config[id]&&!valid(config[id])?'expired':states[id]||'empty',checked:lastCheck[id],version:versions[id]}))}
 }
 async function get(url,signal,segment=false){
  const res=await fetch(url,{signal,redirect:'error',headers:segment?{Range:'bytes=0-1023'}:{}})
@@ -92,7 +93,8 @@ async function poll(){
     remote=data.out;syncedAt=Date.now();sync='ok'
    }catch{if(sync!=='error')console.error('subscription failed');sync='error'}
   }
-  const all={...remote,...local()}
+  discover(get)
+  const all={...automatic(),...remote,...local()}
   localError=false
   const queue=[...ids]
   await Promise.all(Array.from({length:6},async()=>{

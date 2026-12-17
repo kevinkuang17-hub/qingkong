@@ -6,9 +6,10 @@ function norm(s){
  return s.toLowerCase().replace(/[廣東體育臺電視澳門資訊頻道]/g,x=>'广东体育台电视澳门资讯频道'['廣東體育臺電視澳門資訊頻道'.indexOf(x)]).replace(/[\s_-]/g,'').replace(/(高清|超清|hd|1080p|720p)$/,'')
 }
 const aliases=new Map()
+for(const [alias,id] of Object.entries({tdmoumun:"macau",tdminformation:"info",rthktv31:"rthk31",tvbjade:"jade",tvbpearl:"pearl",guangdongsports:"gdsports",gdtvsports:"gdsports"}))aliases.set(alias,id)
 for(const id of ids)for(const a of [id,...names[id].split(' ')])aliases.set(norm(a),id)
-function identify(s){
- const key=norm(s)
+export function identify(s){
+ const key=norm(s.replace(/\.(cn|mo|hk)(@.*)?$/i,"").replace(/\s*[(\[].*$/,""))
  return aliases.get(key)||(/^cctv(1[0-7]|[1-9])(?=[\u4e00-\u9fff])/.exec(key)?.[0])
 }
 export function parse(text,until,origins){

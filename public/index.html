@@ -6,7 +6,7 @@
 </style>
 <header><i>▶</i><strong>晴空电视</strong><input aria-label="搜索频道" placeholder="搜索频道、台号…" type="search"></header>
 <main><section class="hero"></section><div class="row"><h2>频道大厅</h2><small id="count"></small></div><nav></nav><div id="grid"></div>
-<details id="health"><summary>频道监测</summary><small id="sync"></small><ul></ul></details>
+<details id="health"><summary>频道监测</summary><p id="auto"></p><small id="sync"></small><ul></ul></details>
 <footer><span id="status" role="status">正在读取频道状态…</span><button id="refresh">刷新频道</button><button id="test">▷ 高清播放测试</button></footer></main>
 <script src="/hls.js"></script><script>
 const $=s=>document.querySelector(s),hero=$('.hero'),groups=['CCTV 央视','香港','澳门','广东','全部','☆ 收藏']
@@ -18,11 +18,14 @@ try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 let state='loading',health={},playing=null,refreshing=false
 const labels={empty:'待接入',checking:'检测中',online:'源可达',expired:'已到期',offline:'暂不可用',unstable:'连接不稳',fallback:'沿用旧源'}
 function showHealth(data){
+ const a=data.auto
+ if(a)$("#auto").textContent=(a.checked?"公开目录 "+a.directories+"/3 · 匹配 "+a.matched+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
  const time=t=>t?new Date(t).toLocaleTimeString('zh-CN'):''
  $('#sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 仅检测清单和分片可达性'
  $('#health ul').innerHTML=channels.map(c=>{
   const item=health[c[0]]
-  return '<li>'+c[1]+' '+c[2]+'<span>'+(labels[item?.state]||'待接入')+' '+time(item?.checked)+'</span></li>'
+  const pending=item?.state==='empty'&&a?.pending.includes(c[0])
+  return '<li>'+c[1]+' '+c[2]+'<span>'+(pending?'候选待确认':labels[item?.state]||'待接入')+' '+time(item?.checked)+'</span></li>'
  }).join('')
 }
 function availability(c){
