@@ -64,3 +64,35 @@ test('media redirects require provider-specific approval and resolve relative se
  location='/loop'
  assert.equal((await measure(approved.cctv3)).reason,'重定向次数过多')
 })
+
+test('rotating public IP is limited to the approved protocol, port and channel tree',async()=>{
+ const {edgeScope}=await import('./network.mjs')
+ const origins=['http://8.8.8.8:81']
+ const s={url:'http://tv.example/live/cctv1hd.m3u8',origins,rotation:origins}
+ const to=new URL('http://8.8.4.4:81/live/cctv1md.m3u8?key=secret')
+ const edge=edgeScope(s,to)
+ assert.equal(edge,'http://8.8.4.4:81/live/cctv1md.m3u8')
+ assert.equal(permitted({...s,edge},new URL('cctv1md/file.ts',to)),true)
+ assert.equal(permitted({...s,edge},new URL('cctv2/file.ts',to)),false)
+ assert.equal(permitted({...s,edge,rotation:[]},to),false)
+ assert.equal(edgeScope({...s,rotation:undefined},to),undefined)
+ for(const bad of ['https://8.8.4.4:81/live/cctv1md.m3u8','http://8.8.4.4:82/live/cctv1md.m3u8','http://8.8.4.4:81/live/cctv10.m3u8','http://8.8.4.4:81/applive/mkt.m3u8'])assert.equal(edgeScope(s,new URL(bad)),undefined)
+ assert.throws(()=>edgeScope(s,new URL('http://127.0.0.1:81/live/cctv1md.m3u8')))
+})
+test('retry recent playback, recover delayed segments and unsupported ranges',async()=>{
+ const {recover}=await import('./monitor.mjs')
+ let n=0
+ const result=await recover(source,true,async(url,options)=>{
+  if(!n++)throw Error('HTTP 503')
+  if(url.pathname.endsWith('m3u8'))return new Response('#EXTM3U\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts')
+  if(url.pathname==='/b.ts')throw Error('HTTP 404')
+  if(options.headers?.Range)throw Error('HTTP 416')
+  return new Response(new Uint8Array(188))
+ })
+ assert.equal(result.ok,true)
+ assert.equal(n,5)
+ assert.match(result.repair,/前一片/)
+ let count=0
+ assert.equal((await recover(source,true,async()=>{count++;return new Response('the content is not available in your area')})).reason,'上游地区限制')
+ assert.equal(count,1)
+})

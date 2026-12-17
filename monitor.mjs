@@ -6,6 +6,8 @@ import {feeds} from './feeds.mjs'
 import {entries,providers} from './management.mjs'
 import {request,checkTarget,readText} from './network.mjs'
 
+// Signed playlist addresses never enter JSON reports or public status.
+const verified=Symbol('verified playlist')
 export const config=Object.create(null)
 const valid=s=>s&&Date.parse(s.until)>Date.now()
 const details={},subCache=new Map(),checks=new Map(),urgent=new Set()
@@ -23,27 +25,47 @@ function reason(e){
  if(e.name==='AbortError'||e.name==='TimeoutError'||e.code==='ETIMEDOUT')return '连接超时'
  if(/CERT|TLS|SSL/.test(e.code||''))return '证书验证失败'
  if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '域名解析失败'
- return ({redirect:'重定向次数过多',downgrade:'拒绝降级至 HTTP',blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
+ return ({region:'上游地区限制',redirect:'重定向次数过多',downgrade:'拒绝降级至 HTTP',blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
 }
 export async function measure(s,send=request){
- const signal=AbortSignal.timeout(7500)
+ const signal=AbortSignal.timeout(12000)
  const start=performance.now()
- let url=new URL(s.url)
+ let url=new URL(s.url),entry
  try{
   for(let i=0;i<3;i++){
    const response=await send(url,{signal,own:s.own,source:s})
+   if(!i&&!s.own&&response.url&&response.url!==s.url)entry={url:response.url,edge:response.edge,expires:Date.now()+45000}
+   if(response.edge)s={...s,edge:response.edge}
    if(response.url)url=new URL(response.url)
    const body=(await readText(response)).trim()
-   if(!body.startsWith('#EXTM3U'))throw Error('format')
+   if(!body.startsWith('#EXTM3U')){
+    if(/not available in your (area|region|country)|地区限制|区域限制/i.test(body))throw Error('region')
+    throw Error('format')
+   }
    const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
    const master=body.includes('#EXT-X-STREAM-INF:')
    if(!refs.length||!master&&!body.includes('#EXTINF:'))throw Error('empty')
    for(const ref of [...refs,...Array.from(body.matchAll(/URI="([^"]+)"/g),m=>m[1])]){
     checkTarget(s,new URL(ref,url))
    }
+   const base=url
    url=new URL(master?refs[0]:refs.at(-1),url)
    if(master)continue
-   const res=await send(url,{signal,own:s.own,source:s,headers:{Range:'bytes=0-65535'}})
+   let res,repair
+   const sample=async target=>{
+    try{return await send(target,{signal,own:s.own,source:s,headers:{Range:'bytes=0-65535'}})}
+    catch(e){
+     if(!/^HTTP (400|416)$/.test(e.message))throw e
+     repair='已切换普通分片请求'
+     return send(target,{signal,own:s.own,source:s})
+    }
+   }
+   try{res=await sample(url)}
+   catch(e){
+    if(refs.length<2||!/^HTTP (404|410|502|503|504)$/.test(e.message))throw e
+    res=await sample(new URL(refs.at(-2),response.url||base))
+    repair='最新分片暂缺，前一片可达'
+   }
    const type=res.headers.get('content-type')||''
    let size=0
    for await(const chunk of res.body){
@@ -53,10 +75,16 @@ export async function measure(s,send=request){
    }
    if(size<188)throw Error('segment')
    const ms=Math.max(1,Math.round(performance.now()-start))
-   return {ok:true,ms,kbps:Math.round(size*8/ms)}
+   return {ok:true,ms,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
   }
   throw Error('format')
  }catch(e){return {ok:false,reason:reason(e),...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
+}
+export async function recover(source,previous,send=request){
+ const result=await measure(source,send)
+ if(result.ok||!previous||!valid(source)||!['连接或配置异常','HTTP 502','HTTP 503','HTTP 504','CDN 未授权','无效 HLS 清单','分片无效'].includes(result.reason))return result
+ const retry=await measure(source,send)
+ return retry.ok?{...retry,repair:retry.repair||'重试后恢复'}:result
 }
 export function report(){
  const rows={}
@@ -68,7 +96,7 @@ export function fail(id,source){
  if(!source||config[id]!==source)return
  urgent.add(id)
 }
-function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.key])}
+function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.key])}
 export function choose(lines){
  return lines.filter(l=>l.result.ok&&valid(l.source)).sort((a,b)=>a.source.priority-b.source.priority||a.result.ms-b.result.ms)[0]
 }
@@ -83,23 +111,24 @@ async function probe(id,lines,keep){
   const key=id+fingerprint(s)
   keep.add(key)
   let result=checks.get(key)
-  if(!result||Date.now()-result.checked>=(result.ok?30000:15000)||force&&old&&s.url===old.url){
-   result={...await measure(s),id,key:s.key,checked:Date.now()}
+  if(!result||Date.now()-result.checked>=(result.ok?30000:result.reason==='上游地区限制'?300000:15000)||force&&old&&s.url===old.url){
+   result={...await recover(s,old&&fingerprint(old)===fingerprint(s)),id,key:s.key,checked:Date.now()}
    checks.set(key,result)
   }
   checked.push({source:s,result})
  }
- const best=choose(checked)
+ const preferred=choose(checked)
+ const best=old&&checked.find(x=>x.result.ok&&valid(x.source)&&x.source.priority===preferred?.source.priority&&fingerprint(x.source)===fingerprint(old))||preferred
  const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
-  Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||checked.find(x=>!x.result.ok)?.result.reason,
+  Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
    version:old&&fingerprint(old)===fingerprint(source)?before.version:randomUUID()})
-  config[id]=source
+  config[id]={...source,entry:result[verified]}
  }else if(active.length){
   row.state='offline'
-  row.reason=checked[0].result.reason
+  row.reason=checked.find(x=>x.result.needed)?.result.reason||checked[0].result.reason
   // Keep a working URL while its provider rotates to an invalid replacement.
   const replacement=active.find(s=>old&&s.key===old.key&&s.url!==old.url&&s.key&&!s.own&&s.key!=='import'&&s.key!=='local'&&subCache.has(s.key))
   if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await measure(old)).ok){
@@ -107,6 +136,7 @@ async function probe(id,lines,keep){
    row.state='fallback';row.version=before.version;row.reason='新地址异常，沿用旧源'
   }else delete config[id]
  }else delete config[id]
+ if(checked.length>1)row.lines=checked.map(({result},i)=>'线路 '+(i+1)+' '+(result.ok?'可达':result.reason))
  if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
  details[id]=row
 }

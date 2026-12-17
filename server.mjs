@@ -27,15 +27,15 @@ await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve))
 const demo='http://127.0.0.1:'+origin.address().port+'/main.m3u8'
 startMonitor(new URL(demo).origin)
 const routes=new Map(),reverse=new Map()
-function register(id,url){
- const key=id+" "+(config[id]?.url||"")+" "+url
+function register(id,url,edge){
+ const key=id+" "+(edge||"")+" "+(config[id]?.url||"")+" "+url
  if(reverse.has(key))return reverse.get(key)
  if(routes.size>=30000){
  const first=routes.keys().next().value
  reverse.delete(routes.get(first).key);routes.delete(first)
  }
  const path='/stream/'+randomUUID()+(url.pathname.endsWith('.m3u8')?'.m3u8':'')
- routes.set(path,{id,url,key,source:config[id]?.url});reverse.set(key,path);return path
+ routes.set(path,{id,url,key,edge,source:config[id]?.url});reverse.set(key,path);return path
 }
 function active(id){
  const s=config[id]
@@ -87,22 +87,34 @@ http.createServer(async(q,r)=>{
  if(!id||!active(id))return r.writeHead(404).end()
  source=id==='demo'?{own:true,url:demo}:config[id]
  const root=playlist(id),url=item?.url||root
- if((item&&item.source!==config[id]?.url)||!permitted(source,url))return r.writeHead(404).end()
+ const scoped=item?.edge?{...source,edge:item.edge}:source
+ if((item&&item.source!==config[id]?.url)||!permitted(scoped,url))return r.writeHead(404).end()
  const cancel=new AbortController()
  r.on('close',()=>cancel.abort())
  const headers={}
  if(/^bytes=\d+-\d*$/.test(q.headers.range))headers.Range=q.headers.range
- const up=await request(url,{source,own:source.own,headers,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(20000)])})
+ const options={source:scoped,own:source.own,headers,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(20000)])}
+ let up
+ const entry=match&&source.entry
+ if(entry&&entry.expires>Date.now()){
+  try{
+   up=await request(entry.url,{...options,source:{...source,edge:entry.edge}})
+  }catch(e){
+   if(options.signal.aborted)throw e
+   entry.expires=0
+  }
+ }
+ up??=await request(url,options)
  if(!up.ok){await up.body?.cancel();return r.writeHead(up.status).end()}
  const type=up.headers.get('content-type')||''
  const base=new URL(up.url||url)
  if(match||base.pathname.endsWith('.m3u8')||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
- const body=await readText(up)
+ const body=(await readText(up)).trim()
  if(!body.startsWith('#EXTM3U'))throw Error()
  function local(ref){
  const next=new URL(ref,base)
- if(!permitted(source,next)||config[id]&&config[id].url!==source.url)throw Error()
- return register(id,next)
+ if(!permitted(up.edge?{...source,edge:up.edge}:source,next)||config[id]&&config[id].url!==source.url)throw Error()
+ return register(id,next,up.edge)
  }
  const out=body.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+local(ref)+'"'):line.trim()?local(line.trim()):'').join('\n')
  r.setHeader('content-type',types.m3u8);return r.end(out)
@@ -111,5 +123,5 @@ http.createServer(async(q,r)=>{
  for(const h of ['content-range','accept-ranges'])if(up.headers.has(h))r.setHeader(h,up.headers.get(h))
  r.writeHead(up.status)
  await pipeline(Readable.fromWeb(up.body),r)
- }catch(e){if(!r.destroyed&&e.name!=='AbortError')fail(id,source);if(!r.headersSent)r.writeHead(502);r.end()}
+ }catch(e){if(!r.destroyed&&e.name!=='AbortError'){if(source?.entry)source.entry.expires=0;fail(id,source)};if(!r.headersSent)r.writeHead(502);r.end()}
 }).listen(process.env.PORT||3000,'0.0.0.0')

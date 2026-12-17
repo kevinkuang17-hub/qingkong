@@ -28,21 +28,28 @@ function showHealth(data){
  $('#health ul').innerHTML=channels.map(c=>{
   const item=health[c[0]]
   const pending=item?.state==='empty'&&a?.pending.includes(c[0])
-  return '<li>'+c[1]+' '+c[2]+'<span>'+(pending?'候选待确认':labels[item?.state]||'待接入')+' '+time(item?.checked)+'</span><br><small>'+[item?.count?item.count+' 条线路':'',item?.ms?item.ms+' ms':'',item?.kbps?item.kbps+' kbps':'',item?.reason].filter(Boolean).join(' · ')+'</small></li>'
+  return '<li>'+c[1]+' '+c[2]+'<span>'+(pending?'候选待确认':labels[item?.state]||'待接入')+' '+time(item?.checked)+'</span><br><small>'+[item?.count?item.count+' 条线路':'',item?.ms?item.ms+' ms':'',item?.kbps?item.kbps+' kbps':'',item?.lines?.join(' / ')||item?.reason].filter(Boolean).join(' · ')+'</small></li>'
  }).join('')
 }
 function availability(c){
  if(live.includes(c[0]))return '站内播放 ▶'
+ if(state==='ready'&&health[c[0]]?.state==='offline'){
+  const reason=health[c[0]].reason
+  return reason==='CDN 未授权'?'分发地址待确认':reason==='上游地区限制'?reason:(reason||'检测失败')+' · 自动重试'
+ }
  if(state==='ready')return (health[c[0]]?.state==='empty'?health[c[0]]?.reason:labels[health[c[0]]?.state])||'待接入'
  return {loading:'查询中',error:'状态未知',ready:'待接入'}[state]
 }
 function watch(c,label){
  return '<button class="play" data-play="'+c[0]+'" '+(live.includes(c[0])?'':'disabled')+'>'+label+'</button>'
 }
+let reconnectTimer,attempts=0,watchdog
 function stop(){
+ clearTimeout(reconnectTimer);clearTimeout(watchdog)
+ reconnectTimer=null
  const old=$('video')
  hls?.destroy();hls=null
- if(old){old.pause();old.removeAttribute('src');old.load()}
+ if(old){old.onerror=old.onwaiting=old.onplaying=old.onpause=null;old.pause();old.removeAttribute('src');old.load()}
 }
 function poster(){
  stop();playing=null
@@ -64,19 +71,29 @@ function play(id,resume=false){
 if(id!=='demo'&&!live.includes(id))return
 const old=$('video'),muted=old?.muted,volume=old?.volume
 stop();playing=id
+if(!resume)attempts=0
 const c=channels.find(c=>c[0]===id)
 hero.innerHTML='<video controls playsinline autoplay '+(!c?'loop muted':'')+'></video><div class="controls">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'<span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button id="retry">重试</button><button id="close">关闭</button></div>'
 const v=$('video'),m=$('#msg'),s=$('select'),url='/live/'+id+'.m3u8'
 if(resume){v.muted=!!muted;v.volume=volume??1;m.textContent='线路更新，重新连接中'}
 $('#close').onclick=poster;$('#retry').onclick=()=>play(id)
 v.onresize=()=>m.textContent=v.videoHeight+'p'
-v.onerror=()=>m.textContent='直播源暂不可用，请重试或换台'
-v.onplaying=()=>m.textContent=v.videoHeight+'p'
+function reconnect(){
+ if(v!==$('video')||playing!==id||reconnectTimer)return
+ if(id==='demo'){m.textContent='测试片连接失败';return}
+ const delay=Math.min(20,2**Math.min(++attempts,5))
+ m.textContent='连接中断，'+delay+' 秒后重连'
+ reconnectTimer=setTimeout(()=>{reconnectTimer=null;if(v===$('video')&&playing===id)play(id,true)},delay*1000)
+}
+v.onerror=reconnect
+v.onwaiting=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},12000)}
+v.onpause=()=>clearTimeout(watchdog)
+v.onplaying=()=>{attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(window.Hls&&Hls.isSupported()){
  hls=new Hls();hls.attachMedia(v);hls.loadSource(url)
  hls.on(Hls.Events.MANIFEST_PARSED,(_,data)=>data.levels.forEach((l,i)=>s.add(new Option(l.height?l.height+'p':Math.round(l.bitrate/1000)+' kbps',i))))
  s.onchange=()=>hls.currentLevel=Number(s.value)
- hls.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)m.textContent='连接失败，请重试'})
+ hls.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)reconnect()})
 }else{v.src=url;s.hidden=true}
 if(!resume)hero.scrollIntoView({block:'start'})
 }

@@ -74,6 +74,15 @@ function providers(data,status){
    option.style.overflowWrap='anywhere'
    option.append(input,'允许分发地址（整组频道） '+origin+' → '+target)
    el('cdnChoices').append(option)
+   if(/^\d+\.\d+\.\d+\.\d+$/.test(new URL(target).hostname)&&lines.some(l=>/^\/live\/cctv\d+(?:hd|md|sd)?\.m3u8$/i.test(new URL(l.url).pathname))){
+    const auto=document.createElement('label'),toggle=document.createElement('input')
+    toggle.type='checkbox';toggle.dataset.rotate=origin;toggle.value=target
+    toggle.checked=!!rule.rotation?.[origin]?.includes(target)
+    toggle.onchange=()=>{if(toggle.checked)input.checked=true}
+    input.onchange=()=>{if(!input.checked)toggle.checked=false}
+    auto.append(toggle,'智能修复 · 允许此来源自动切换同协议、同端口的央视公网节点')
+    el('cdnChoices').append(auto)
+   }
   }
  }
  if(rule.until){
@@ -92,9 +101,11 @@ el('batch').onsubmit=e=>{
  e.preventDefault()
  const origins=selected()
  if(origins.length&&!confirm('确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
- const cdns={}
- for(const box of el('cdnChoices').querySelectorAll('input:checked'))(cdns[box.dataset.provider]??=[]).push(box.value)
- update({action:'providers',origins,cdns,until:origins.length?new Date(el('expires').value).toISOString():null})
+ const cdns={},rotation={}
+ for(const box of el('cdnChoices').querySelectorAll('input[data-provider]:checked'))(cdns[box.dataset.provider]??=[]).push(box.value)
+ for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked'))(rotation[box.dataset.rotate]??=[]).push(box.value)
+ if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
+ update({action:'providers',origins,cdns,rotation,until:origins.length?new Date(el('expires').value).toISOString():null})
 }
 function render(data,status){
  providers(data,status)
@@ -112,7 +123,7 @@ function render(data,status){
  for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)})
  for(const c of status.channels){
   const state={empty:'未接入',online:'正常',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
-  card('diagnostics',names.get(c.id)+' · '+state,[c.reason,c.count?c.count+' 条线路':'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · '))
+  card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.count?c.count+' 条线路':'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · '))
  }
 }
 async function update(change){

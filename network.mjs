@@ -22,10 +22,29 @@ function lookup(name,opts,done){
   done(null,list[0].address,4)
  })
 }
+// Only the original directory entry can delegate a channel to a rotating edge.
+// Never persist a newly seen host or extend trust to unrelated requests.
+export function edgeScope(s,target){
+ const root=new URL(s.url)
+ if(!s.rotation||s.own||isIP(target.hostname)!==4||target.username||target.password)return
+ const channel=p=>p.match(/^\/live\/(cctv\d{1,2})(?:hd|md|sd)?\.m3u8$/i)?.[1]?.toLowerCase()
+ if(!channel(root.pathname)||channel(root.pathname)!==channel(target.pathname))return
+ if(!s.rotation.some(v=>{
+  const seed=new URL(v)
+  return s.origins?.includes(v)&&isIP(seed.hostname)===4&&seed.protocol===target.protocol&&seed.port===target.port
+ }))return
+ external(target)
+ return target.origin+target.pathname
+}
 export function permitted(s,u){
  if(u.username||u.password)return false
  const root=new URL(s.url)
  if(s.own)return u.origin===root.origin&&u.pathname.startsWith(new URL('.',root).pathname)
+ if(s.edge&&s.rotation){
+  const target=new URL(s.edge)
+  if(edgeScope(s,target)&&u.origin===target.origin&&
+   (u.pathname===target.pathname||u.pathname.startsWith(target.pathname.slice(0,-5)+'/')&&!/%|\\/.test(u.pathname)))return true
+ }
  return u.origin===root.origin||!!s.origins?.includes(u.origin)
 }
 export function checkTarget(source,target){
@@ -39,9 +58,13 @@ export async function request(value,{signal,headers={},own=false,source}={}){
   for(let hops=0;hops<=4;hops++){
    checkTarget(source,url)
    const result=await getOnce(url,{signal,headers,follow:true})
-   if(!result.location)return result
+   if(!result.location)return {...result,edge:source.edge}
    const next=external(new URL(result.location,url))
    if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
+   if(!hops&&url.href===source.url&&!permitted(source,next)){
+    const edge=edgeScope(source,next)
+    if(edge)source={...source,edge}
+   }
    url=next
   }
   throw Error('redirect')

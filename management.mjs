@@ -15,9 +15,13 @@ export function saveProviders(change){
  if(change.origins.length&&!(Date.parse(change.until)>Date.now()))throw Error()
  const rule={origins:[...new Set(change.origins)],until:change.origins.length?new Date(change.until).toISOString():null}
  rule.cdns={}
+ rule.rotation={}
  for(const origin of rule.origins){
   const list=(change.cdns??existing.cdns)?.[origin]??[]
   if(!Array.isArray(list)||list.length>30||list.some(v=>typeof v!=='string'||external(v).origin!==v))throw Error()
+  const rotation=(change.rotation??existing.rotation)?.[origin]??[]
+  if(!Array.isArray(rotation)||rotation.length>30||rotation.some(v=>!list.includes(v)))throw Error()
+  if(rotation.length)rule.rotation[origin]=[...new Set(rotation)]
   if(list.length)rule.cdns[origin]=[...new Set(list)]
  }
  fs.writeFileSync(policyFile+'.tmp',JSON.stringify(rule),{mode:0o600})

@@ -10,7 +10,7 @@
 <main hidden>
 <header><p id="summary"></p><button id="logout">退出</button></header>
 <section><h2>自动匹配频道</h2>
-<p>选择有整组转播权限的可信来源。系统每 15 分钟同步这些来源的新频道和地址，按频道去重并检测。加入新域名需要再次确认。</p>
+<p>选择有整组转播权限的可信来源。系统每 15 分钟同步这些来源的新频道和地址，按频道去重并检测。新地址默认需确认。对可信的央视来源可单独开启动态节点，仅允许同协议、同端口、同频道的公网 IP 跳转。HTTP 明文有被篡改的风险。</p>
 <form id="batch">
 <button id="all" type="button">全选当前来源</button><button id="none" type="button">清空选择</button>
 <div id="providers"></div>
@@ -33,4 +33,4 @@
 <details><summary id="cTitle">公开目录候选</summary><p>已设置自动匹配的来源无需逐条填写。这里只用于查看候选和手动指定单条线路。</p><div id="candidates"></div></details>
 <section><h2>频道诊断</h2><div id="diagnostics"></div></section>
 </main>
-<script src="/channels.js"></script><script src="/admin.js?v=302"></script></html>
+<script src="/channels.js"></script><script src="/admin.js?v=303"></script></html>
