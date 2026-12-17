@@ -3,12 +3,20 @@
 <style>
 *{box-sizing:border-box}body{background:#0b1018;color:#edf4fd;font:15px/1.6 system-ui;margin:0 auto;max-width:1080px;padding:24px}a,output{color:#b2f57c}output{display:block;min-height:30px}section,details{padding:20px;border:1px solid #2d3c50;border-radius:16px;background:#121b28;margin-bottom:20px}h1,h2{margin:0 0 16px}h2{font-size:18px}small,p{color:#b5c4d7}input,select,button{font:inherit;border:1px solid #354357;border-radius:9px;padding:9px 12px;color:inherit;background:#1e2b3c}input,select{display:block;width:100%;margin:4px 0 12px}button,summary{cursor:pointer}button{margin:4px 6px 4px 0}button[type=submit]{background:#b2f57c;color:#122215;font-weight:bold}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{padding:12px 0;border-top:1px solid #354357;overflow-wrap:anywhere}article small{display:block}header{display:flex;justify-content:space-between;align-items:baseline}#login{max-width:480px;margin:48px auto}summary{font-weight:bold}@media(max-width:600px){.row{display:block}body{padding:14px}h1{font-size:22px}}
 #providers label{display:block;border-top:1px solid #354357;padding:10px 0;overflow-wrap:anywhere}#providers small{display:block;margin-left:26px}input[type=checkbox]{display:inline;width:auto;margin:0 10px 0 0;accent-color:#b2f57c}#coverage{color:#b2f57c}
+#feed .row{grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-bottom:12px}#address{min-width:0;margin:0}#health small{display:block;margin-bottom:10px}#feed summary,#health summary{font-size:18px}
 </style>
 <header><h1>晴空电视 · 直播源管理</h1><a href="/">返回观看</a></header>
 <output id="message" role="status"></output>
 <section id="login"><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" required></label><button type="submit">进入管理</button></form><p>在服务器运行 ./setup-admin.sh 获取密钥。关闭或刷新本页后需重新登录。</p></section>
 <main hidden>
 <header><p id="summary"></p><button id="logout">退出</button></header>
+<details id="feed" open><summary>晴空电视订阅</summary>
+<p id="totals"></p>
+<div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
+<a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
+</details>
+<details id="health"><summary>频道监测</summary>
+<p id="auto"></p><small id="sync"></small><h2>频道诊断</h2><div id="diagnostics"></div></details>
 <section><h2>自动匹配频道</h2>
 <p>选择有整组转播权限的可信来源。系统每 15 分钟同步这些来源的新频道和地址，按频道去重并检测。新地址默认需确认。对可信的央视来源可单独开启动态节点，仅允许同协议、同端口、同频道的公网 IP 跳转。HTTP 明文有被篡改的风险。</p>
 <form id="batch">
@@ -31,6 +39,6 @@
 </form></section>
 <section><h2>已配置的线路和订阅</h2><div id="rows"></div></section>
 <details><summary id="cTitle">公开目录候选</summary><p>已设置自动匹配的来源无需逐条填写。这里只用于查看候选和手动指定单条线路。</p><div id="candidates"></div></details>
-<section><h2>频道诊断</h2><div id="diagnostics"></div></section>
+
 </main>
-<script src="/channels.js"></script><script src="/admin.js?v=303"></script></html>
+<script src="/channels.js"></script><script src="/admin.js?v=304"></script></html>

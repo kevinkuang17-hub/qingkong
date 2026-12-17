@@ -107,7 +107,22 @@ el('batch').onsubmit=e=>{
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
  update({action:'providers',origins,cdns,rotation,until:origins.length?new Date(el('expires').value).toISOString():null})
 }
+el('address').value=location.origin+'/live.m3u'
+el('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(el('address').value);el('copy').textContent='已复制'}
+ catch{el('address').select();el('copy').textContent='请手动复制'}
+}
+function showHealth(data){
+ const a=data.auto
+ if(a)el("auto").textContent=(a.checked?"公开目录 "+a.directories+"/"+(a.total||3)+" · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
+ const time=t=>t?new Date(t).toLocaleTimeString('zh-CN'):''
+ el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 仅检测清单和分片可达性'
+ const configured=data.channels.filter(x=>x.count>0).length
+ const live=data.channels.filter(x=>['online','unstable','fallback'].includes(x.state)).length
+ el('totals').textContent='目录共 '+data.channels.length+' 台 · 已配置 '+configured+' 台 · 可播放 '+live+' 台。'+(live?'':'当前播放列表为空。')
+}
 function render(data,status){
+ showHealth(status)
  providers(data,status)
  el('summary').textContent=data.rows.length+' 条后台配置 · 每 5 秒刷新'
  for(const key of ['rows','candidates','diagnostics'])el(key).replaceChildren()
@@ -122,7 +137,7 @@ function render(data,status){
  el('cTitle').textContent='公开目录候选 · '+data.candidates.length+' 条'
  for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)})
  for(const c of status.channels){
-  const state={empty:'未接入',online:'正常',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
+  const state={empty:'未接入',online:'正常',unstable:'连接不稳',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
   card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.count?c.count+' 条线路':'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · '))
  }
 }
