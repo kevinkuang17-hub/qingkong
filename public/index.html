@@ -3,16 +3,19 @@
 *{box-sizing:border-box}body{background:#0b1018;color:#f3f6fb;margin:0;font:15px system-ui,"Microsoft Yahei",sans-serif}header,main{max-width:1240px;margin:auto;padding:0 4%}header,nav,.row,.controls,footer{display:flex;align-items:center;gap:12px}header{height:88px}strong{font-size:22px;letter-spacing:1px}header i{display:grid;place-items:center;background:#aff26b;color:#101b17;font-style:normal;width:38px;height:32px;border-radius:10px;font-size:17px}input,button,a,select{font:inherit;color:inherit;border:none;cursor:pointer;text-decoration:none}input,button,select{background:#1a222e;padding:11px 18px;border-radius:12px}input{margin-left:auto;width:255px;cursor:text}button:hover,a:hover{filter:brightness(1.2)}.active,.main{background:#b2f57c;color:#102411;font-weight:700}.hero{border-radius:24px;overflow:hidden;position:relative;background:#06090f}.poster{background:linear-gradient(90deg,#07101bec,transparent 85%),linear-gradient(0deg,#07101b80,transparent),url(/wall.jpg) center 53%/cover;padding:6% 5%}small,footer,p{color:#a8b4c7}em{font:600 13px system-ui;color:#bbfa88;letter-spacing:2px}h1{font-size:clamp(29px,4vw,54px);margin:16px 0 5px}p{margin:0 0 28px;color:#d3dce9}.main{display:inline-block;padding:13px 24px;border-radius:12px}.controls{padding:14px;flex-wrap:wrap}video{width:100%;max-height:60vh;display:block;background:black}nav{flex-wrap:wrap;margin-bottom:21px}h2{font-size:21px;margin:28px 0 18px}#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}article{border-radius:16px;border:1px solid #253041;background:#141c28;position:relative;overflow:hidden}article:hover{border-color:#91bd73}article .play{padding:20px;display:block;background:none;width:100%;text-align:left}article b{font:bold italic 24px Arial;display:block;margin:5px 0 22px;color:var(--c)}article span{display:block;margin-top:6px;color:#99a9bd;font-size:13px}.star{position:absolute;top:9px;right:7px;background:none;font-size:22px;padding:9px;color:#b2f57c}footer{justify-content:space-between;margin:30px 0;padding:22px 0;border-top:1px solid #243040;font-size:13px}#grid>p{grid-column:1/-1}select{max-width:150px}.row{justify-content:space-between}#msg{color:#b2f57c}button:focus-visible,a:focus-visible{outline:2px solid #b2f57c;outline-offset:-3px}
 @media(max-width:850px){#grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:620px){#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}header{gap:7px;height:70px}strong{font-size:18px}input{width:47%;font-size:14px;padding:10px}nav{gap:6px}button{padding:10px;font-size:14px}.poster{padding:36px 20px}.main{font-size:14px;padding:13px 17px}article .play{padding:13px;font-size:14px}article b{font-size:19px}.star{top:2px;right:0;font-size:18px}footer{flex-wrap:wrap}.controls{gap:6px}.hero{border-radius:16px}}
 .play:disabled,.main:disabled{cursor:default;filter:none}.main:disabled{background:#293748;color:#dce3ee}article:has(:disabled) b{opacity:.72}article:has(:disabled):hover{border-color:#253041}.star{z-index:1}#health{margin:20px 0;color:#b8c7da}summary{cursor:pointer;padding:12px 0}#health ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}#health li{background:#141c28;padding:12px;border-radius:10px;font-size:13px}#health li span{float:right;color:#b2f57c}
+#feed{margin:20px auto;color:#b8c7da}#feed a{color:#b2f57c}#address{flex:1;min-width:0;margin:0;cursor:text}#feed .row{margin-bottom:16px}#feed p{margin:6px 0 12px}
 </style>
 <header><i>▶</i><strong>晴空电视</strong><input aria-label="搜索频道" placeholder="搜索频道、台号…" type="search"></header>
 <main><section class="hero"></section><div class="row"><h2>频道大厅</h2><small id="count"></small></div><nav></nav><div id="grid"></div>
+<details id="feed"><summary>晴空电视订阅</summary>
+<p id="totals"></p>
+<div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
+<a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
+</details>
 <details id="health"><summary>频道监测</summary><p id="auto"></p><small id="sync"></small><ul></ul></details>
 <footer><span id="status" role="status">正在读取频道状态…</span><button id="refresh">刷新频道</button><button id="test">▷ 高清播放测试</button></footer></main>
-<script src="/hls.js"></script><script>
-const $=s=>document.querySelector(s),hero=$('.hero'),groups=['CCTV 央视','香港','澳门','广东','全部','☆ 收藏']
-const channels='综合 财经 综艺 中文国际 体育 电影 国防军事 电视剧 纪录 科教 戏曲 社会与法 新闻 少儿 音乐 奥林匹克 农业农村'.split(' ').map((n,i)=>['cctv'+(i+1),'CCTV-'+(i+1),n,0,'央视'+('一二三四五六七八九十'.split('')[i]||i+1)+'套'])
-channels.push(['jade','TVB','翡翠台',1],['pearl','TVB','明珠台',1],['rthk31','RTHK 31','港台电视31',1,'香港電台電視31'],['macau','TDM','澳视澳门',2],['info','TDM','澳门资讯',2])
-channels.push(['gdsports','GDTV','广东体育',3,'广东体育频道 广东体育台 廣東體育頻道 廣東體育台 GDTV体育 GD Sports'])
+<script src="/channels.js"></script><script src="/hls.js"></script><script>
+const $=s=>document.querySelector(s),hero=$('.hero')
 let tab=0,fav=[],live=[],hls
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 let state='loading',health={},playing=null,refreshing=false
@@ -98,6 +101,7 @@ async function refresh(){
   const previous=JSON.stringify(channels.map(availability))
   health=Object.fromEntries(data.channels.map(item=>[item.id,item]))
   live=channels.map(c=>c[0]).filter(id=>['online','unstable','fallback'].includes(health[id]?.state))
+  $('#totals').textContent='目录共 '+channels.length+' 个频道，订阅包含 '+live.length+' 个已接入频道。'+(live.length?'':'当前播放列表为空。')
   showHealth(data)
   if(playing&&playing!=='demo'){
    if(!live.includes(playing)&&$("video")){
@@ -117,6 +121,11 @@ async function refresh(){
  }
  if(!playing)poster()
  render()
+}
+$('#address').value=location.origin+'/live.m3u'
+$('#copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('#address').value);$('#copy').textContent='已复制'}
+ catch{$('#address').select();$('#copy').textContent='请手动复制'}
 }
 $('#refresh').onclick=refresh
 poster();render();refresh()

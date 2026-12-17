@@ -2,6 +2,8 @@ import {automatic,discover,stats} from './auto.mjs'
 import fs from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
+import {feeds} from './feeds.mjs'
+let ownOrigin
 export const config=Object.create(null)
 const states={},versions={},lastCheck={},failures={},attempted={}
 let remote={},sync='off',syncedAt=0,localError=false,lastPoll=0,busy=false
@@ -37,7 +39,7 @@ async function check(s){
    const master=body.includes('#EXT-X-STREAM-INF:')
    if(!refs.length||!master&&!body.includes('#EXTINF:'))return false
    const next=new URL(master?refs[0]:refs.at(-1),url)
-   if(next.origin!==url.origin||next.username||next.password)return false
+   if(next.origin!==url.origin||next.username||next.password||(s.own&&!next.pathname.startsWith(new URL('.',s.url).pathname)))return false
    url=next
    if(!master)return await get(url,signal,true)
   }
@@ -94,7 +96,7 @@ async function poll(){
    }catch{if(sync!=='error')console.error('subscription failed');sync='error'}
   }
   discover(get)
-  const all={...automatic(),...remote,...local()}
+  const all={...automatic(),...remote,...local(),...feeds(ownOrigin)}
   localError=false
   const queue=[...ids]
   await Promise.all(Array.from({length:6},async()=>{
@@ -103,5 +105,8 @@ async function poll(){
  }catch{if(!localError)console.error('invalid local configuration');localError=true}
  finally{busy=false}
 }
-poll()
-setInterval(poll,3000).unref()
+export function startMonitor(origin){
+ ownOrigin=origin
+ poll()
+ setInterval(poll,3000).unref()
+}

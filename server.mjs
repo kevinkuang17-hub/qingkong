@@ -5,19 +5,25 @@ import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
-import {config,status} from "./monitor.mjs"
-const types={html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
+import {baseURL,directory,m3u,groups,channels} from './directory.mjs'
+import {feedPath} from './feeds.mjs'
+import {config,status,startMonitor} from "./monitor.mjs"
+const base=baseURL()
+const types={m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
  r.setHeader('content-type',types[path.split('.').pop()])
- fs.createReadStream(path).pipe(r)
+ fs.createReadStream(path).on('error',()=>r.destroy()).pipe(r)
 }
 const origin=http.createServer((q,r)=>{
+ const input=feedPath(q.url.split('?')[0])
+ if(input)return file(r,input)
  if(/^\/(main|720|1080)\d*\.(ts|m3u8)$/.test(q.url))file(r,'sample'+q.url)
  else r.writeHead(404).end()
 })
 await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve))
 const demo='http://127.0.0.1:'+origin.address().port+'/main.m3u8'
+startMonitor(new URL(demo).origin)
 const routes=new Map(),reverse=new Map()
 function register(id,url){
  const key=id+" "+(config[id]?.url||"")+" "+url
@@ -31,7 +37,7 @@ function register(id,url){
 }
 function active(id){
  const s=config[id]
- return id==='demo'||(s?.url?.startsWith('https://')&&Date.parse(s.until)>Date.now())
+ return id==='demo'||((s?.own||s?.url?.startsWith('https://'))&&Date.parse(s.until)>Date.now())
 }
 function playlist(id){
  return new URL(id==='demo'?demo:config[id].url)
@@ -44,6 +50,20 @@ http.createServer(async(q,r)=>{
  if(q.method!=='GET')return r.writeHead(405).end()
  if(path==='/')return file(r,'public/index.html')
  if(['/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
+ if(path==='/channels.js'){
+  r.setHeader('content-type','text/javascript; charset=utf-8')
+  return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))
+ }
+ if(path==='/api/channels'||path==='/live.m3u'){
+  const rows=directory(status(),active,base)
+  if(path==='/live.m3u'){
+   r.setHeader('content-type','audio/x-mpegurl; charset=utf-8')
+   r.setHeader('content-disposition','attachment; filename="qingkong.m3u"')
+   return r.end(m3u(rows))
+  }
+  r.setHeader('content-type','application/json; charset=utf-8')
+  return r.end(JSON.stringify({total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
+ }
  if(path==='/api/status'){r.setHeader('content-type','application/json');return r.end(JSON.stringify(status()))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
@@ -68,7 +88,7 @@ http.createServer(async(q,r)=>{
  if(!body.startsWith('#EXTM3U'))throw Error()
  function local(ref){
  const next=new URL(ref,url)
- if(next.origin!==root.origin||next.username||next.password)throw Error()
+ if(next.origin!==root.origin||next.username||next.password||(config[id]?.own&&!next.pathname.startsWith('/feeds/'+id+'/')))throw Error()
  return register(id,next)
  }
  const out=body.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+local(ref)+'"'):line.trim()?local(line.trim()):'').join('\n')
