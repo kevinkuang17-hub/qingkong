@@ -63,3 +63,9 @@ printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/test
 - iPhone 连接到装有 Xcode 的 Mac，打开工程，在签名设置选择自己的 Apple 账号与 Personal Team，改成唯一 Bundle ID，选中真机并运行。按提示开启开发者模式。个人签名一般 7 天后需重新部署。
 - 如需自行签名的 IPA，在安装 Xcode 和 XcodeGen 的 Mac 上执行 `bash mobile/ios/unsigned.sh`。产物位于 mobile/ios/build/Qingkong-unsigned.ipa，需要另外签名。没有指定 TV_DOMAIN 时首次启动输入本站域名。
 - 获得正式发布链接后，可把 TestFlight 公开邀请或 App Store 产品链接写入 private/testflight.txt，刷新下载页即生效。未签名版无法在 iPhone 扫码直接安装。
+
+### 获取预编译的个人签名包
+
+仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50233772019 编译，版本 1.0。该通用包不包含站点域名或 Apple 签名。用户在 /apps 选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
+
+每次更新 mobile/ios 时会生成新的临时 Actions 构建产物。需要核对产物后再替换仓库中提供下载的版本。不要提交个人签名包、账号信息、描述文件或签名证书。

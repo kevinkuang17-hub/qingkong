@@ -66,31 +66,39 @@ async function pull(s,signal,send){
  }
  for(let depth=0;depth<3;depth++){
   checkTarget(s,url)
-  let res
-  try{res=await send(url,{source:s,own:s.own,signal})}
+  let res,body
+  async function fetchList(budget){
+   const response=await send(url,{source:s,own:s.own,signal:budget})
+   if(!response.ok)throw Error('upstream')
+   const text=(await readText(response)).trim()
+   if(/not available in your (area|region|country)|地区限制|区域限制/i.test(text))throw Error('region')
+   if(!text.startsWith('#EXTM3U')||!/#EXT(?:INF|-X-STREAM-INF):/.test(text))throw Error('format')
+   res=response
+   body=text
+  }
+  try{
+   await fetchList(baseLevel&&native.length>1?AbortSignal.any([signal,AbortSignal.timeout(3000)]):signal)
+  }
   catch(error){
-   if(signal.aborted||['HTTP 451','HTTP 403','HTTP 401','blocked','cdn','downgrade'].includes(error.message))throw error
+   if(signal.aborted||['region','HTTP 451','HTTP 403','HTTP 401','blocked','cdn','downgrade'].includes(error.message))throw error
    if(!depth&&url.href!==original.url){
     s=original
     url=new URL(s.url)
     checkTarget(s,url)
-    res=await send(url,{source:s,own:s.own,signal})
+    await fetchList(signal)
    }else if(baseLevel&&native.length>1){
     native=native.filter(x=>x!==baseLevel)
-    baseLevel=native.find(x=>x.height<=1080)||native[0]
+    baseLevel=native.find(x=>x.height===baseLevel.height&&x.avc===baseLevel.avc)||native.find(x=>x.height<=1080)||native[0]
     url=baseLevel.url
-    res=await send(url,{source:s,own:s.own,signal})
+    await fetchList(signal)
    }else throw error
   }
-  if(!res.ok)throw Error('upstream')
   if(res.edge)s={...s,edge:res.edge}
   const base=new URL(res.url||url)
-  const body=(await readText(res)).trim()
-  if(/not available in your (area|region|country)|地区限制|区域限制/i.test(body))throw Error('region')
   if(!body.includes('#EXT-X-STREAM-INF:'))return {list:parseMedia(body,base),source:s,native,baseLevel}
-  native=variants(body,base,s)
+  native=variants(body,base,s,true)
   if(!native.length)throw Error('external audio')
-  baseLevel=native.find(x=>x.height===s.preferred)||native.find(x=>x.height<=1080)||native[0]
+  baseLevel=native.find(x=>x.url.href===s.variant)||native.find(x=>x.height===s.preferred)||native.find(x=>x.height<=1080)||native[0]
   url=baseLevel.url
  }
  throw Error('master')
@@ -212,8 +220,9 @@ export class Window {
    const row={...x,native,baseLevel,scoped,origin:key}
    try{row.data=await download(x,scoped,signal,send)}
    catch(error){
-    const alternate=native.find(l=>l!==baseLevel&&l.avc===baseLevel?.avc)
-    if(!alternate||signal.aborted)throw error
+    const others=native.filter(l=>l!==baseLevel&&l.avc===baseLevel?.avc)
+    const alternate=others.find(l=>l.height===baseLevel.height)||others[0]
+    if(!alternate||signal.aborted||['HTTP 451','HTTP 403','HTTP 401','blocked','cdn','downgrade'].includes(error.message))throw error
     row.data=await loadNative(row,alternate,send)
     row.baseLevel=alternate
    }

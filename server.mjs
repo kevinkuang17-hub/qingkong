@@ -16,7 +16,9 @@ let apkTime,apkHash
 import {appleProject,appleLink} from './ios.mjs'
 const base=baseURL()
 let swiftProject
-const types={apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
+const ipaPath='mobile/distribution/Qingkong-unsigned.ipa'
+const ipaHash=fs.existsSync(ipaPath)?createHash('sha256').update(fs.readFileSync(ipaPath)).digest('hex'):null
+const types={ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
  r.setHeader('content-type',types[path.split('.').pop()])
@@ -61,6 +63,10 @@ http.createServer(async(q,r)=>{
  if(q.method!=='GET')return r.writeHead(405).end()
  if(path==='/apps')return file(r,'public/apps.html')
  if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path)
+ if(path==='/apps/ios.ipa'){
+  r.setHeader('Content-Disposition','attachment; filename="Qingkong-unsigned.ipa"')
+  return file(r,ipaPath)
+ }
  if(path==='/apps/ios.zip'){
   swiftProject??=appleProject(base)
   if(!swiftProject)return r.writeHead(404).end()
@@ -84,7 +90,7 @@ http.createServer(async(q,r)=>{
   const ios=appleLink(candidate)
   swiftProject??=appleProject(base)
   r.setHeader('Content-Type','application/json')
-  return r.end(JSON.stringify({android,ios,androidSize:stat?.size,project:!!swiftProject}))
+  return r.end(JSON.stringify({android,ios,androidSize:stat?.size,ipa:ipaHash,project:!!swiftProject}))
  }
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')

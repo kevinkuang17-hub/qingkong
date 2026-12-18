@@ -28,3 +28,6 @@ mobile/ios/build/
 *.xcodeproj/
 !mobile/ios/Assets.xcassets/**/Contents.json
 !mobile/ios/Assets.xcassets/Contents.json
+
+# Only the reviewed generic unsigned iOS client. Never commit signing material.
+!mobile/distribution/Qingkong-unsigned.ipa

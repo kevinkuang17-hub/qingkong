@@ -68,3 +68,61 @@ test('a broken segment is replaced with aligned media from the same provider',as
  assert.equal(w.rows[0].baseLevel.height,720)
  w.clear()
 })
+test('same-resolution backup precedes downgrade and only one menu item per height is published',async()=>{
+ const {ladder}=await import('./quality.mjs')
+ const mirror=body.replace('high.m3u8','high.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4200000,RESOLUTION=1920x1080\nbackup.m3u8?token=private')
+ const seen=[]
+ const send=async u=>{
+  seen.push(u.pathname)
+  if(u.pathname==='/high.m3u8')throw Error('HTTP 503')
+  if(u.pathname==='/master.m3u8')return new Response(mirror)
+  return new Response(u.pathname.endsWith('.m3u8')?media:Buffer.alloc(564,71))
+ }
+ const status=await measure(line,send)
+ assert.equal(status.preferred,1080)
+ assert.match(status.repair,/同画质/)
+ assert.doesNotMatch(JSON.stringify(status),/private/)
+ assert.deepEqual(seen,['/master.m3u8','/high.m3u8','/backup.m3u8','/part.ts'])
+ const w=new Window('cctv1')
+ await w.update([line],()=>true,send)
+ assert.equal(w.rows[0].baseLevel.url.pathname,'/backup.m3u8')
+ assert.deepEqual((await ladder(w.rows[0])).map(x=>x.height),[720,1080])
+ w.clear()
+ seen.length=0
+ const w2=new Window('cctv2')
+ await w2.update([{...line,variant:'https://tv.example/backup.m3u8?token=private'}],()=>true,send)
+ assert.ok(!seen.includes('/high.m3u8'))
+ w2.clear()
+})
+test('a missing HD segment uses the other HD host only at the same presentation time',async()=>{
+ const mirror=body.replace('high.m3u8','high.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4200000,RESOLUTION=1920x1080\nbackup.m3u8')
+ const send=async u=>{
+  if(u.pathname==='/master.m3u8')return new Response(mirror)
+  if(u.pathname==='/high.m3u8')return new Response(media.replace('part.ts','missing.ts'))
+  if(u.pathname==='/missing.ts')throw Error('HTTP 404')
+  if(u.pathname==='/backup.m3u8')return new Response(media)
+  assert.equal(u.pathname,'/part.ts')
+  return new Response(Buffer.alloc(564,71))
+ }
+ const w=new Window('cctv1')
+ await w.update([line],()=>true,send)
+ assert.equal(w.rows[0].baseLevel.height,1080)
+ assert.equal(w.rows[0].baseLevel.url.pathname,'/backup.m3u8')
+ w.clear()
+})
+test('HTTP 200 error page switches playlists but an explicit region denial does not',async()=>{
+ for(const region of [false,true]){
+  const w=new Window('cctv1')
+  let lower=false
+  const send=async u=>{
+   if(u.pathname==='/master.m3u8')return new Response(body)
+   if(u.pathname==='/high.m3u8')return new Response(region?'not available in your area':'<html>maintenance</html>')
+   lower=true
+   return new Response(u.pathname.endsWith('m3u8')?media:Buffer.alloc(564,71))
+  }
+  if(region)await assert.rejects(w.update([line],()=>true,send),/region/)
+  else await w.update([line],()=>true,send)
+  assert.equal(lower,!region)
+  w.clear()
+ }
+})

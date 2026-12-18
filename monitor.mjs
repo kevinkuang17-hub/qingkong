@@ -9,6 +9,7 @@ import {entries,providers} from './management.mjs'
 import {request,checkTarget,readText,contradicts} from './network.mjs'
 
 // Signed playlist addresses never enter JSON reports or public status.
+const selectedVariant=Symbol('verified variant')
 const delivery=Symbol('media endpoint')
 const verified=Symbol('verified playlist'),progress=Symbol('live progress')
 export function trackProgress(result,previous,now=Date.now()){
@@ -64,14 +65,18 @@ export async function measure(s,send=request,child=null){
    const master=body.includes('#EXT-X-STREAM-INF:')
    if(!refs.length||!master&&!body.includes('#EXTINF:'))throw Error('empty')
    if(master&&!body.includes('AUDIO=')){
-    const levels=variants(body,url,s)
+    const levels=variants(body,url,s,true)
     if(levels.length>1){
      const ranked=levels.filter(x=>x.height<=1080).concat(levels.filter(x=>x.height>1080))
+     // Keep a second HD route while reserving an attempt for lower bandwidth.
+     const choices=ranked.slice(0,2)
+     const lower=ranked.slice(2).find(x=>x.height<ranked[0].height)||ranked[2]
+     if(lower)choices.push(lower)
      let failed
-     for(const l of ranked.slice(0,3)){
+     for(const l of choices){
       const attempt=await measure(s,send,{signal:AbortSignal.any([signal,AbortSignal.timeout(4800)]),depth:i+1,url:l.url,entry})
-      if(attempt.ok)return {...attempt,preferred:l.height,repair:failed?'已避开故障画质':attempt.repair}
-      if(attempt.reason==='上游地区限制'||signal.aborted)return attempt
+      if(attempt.ok)return {...attempt,preferred:l.height,[selectedVariant]:l.url.href,repair:failed?(l.height===ranked[0].height?'已切换同画质备用地址':'已避开故障画质'):attempt.repair}
+      if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(attempt.reason)||signal.aborted)return attempt
       failed=attempt
      }
      return failed
@@ -228,7 +233,7 @@ async function probe(id,lines,keep){
   }
   checked.push({source:s,result})
   if(result.ok&&valid(s)&&!pool.ready.some(x=>x.url===s.url)){
-   const line={...s,entry:result[verified],preferred:result.preferred}
+   const line={...s,entry:result[verified],variant:result[selectedVariant],preferred:result.preferred}
    pool.ready.push(line)
    if(!config[id]){
     config[id]=line
@@ -250,7 +255,7 @@ async function probe(id,lines,keep){
  const healthy=checked.filter(x=>x.result.ok&&valid(x.source))
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
-  .map(x=>({...x.source,entry:x.result[verified],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
+  .map(x=>({...x.source,entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
  const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
@@ -258,7 +263,7 @@ async function probe(id,lines,keep){
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
    version:!force&&config[id]&&fingerprint(config[id])===fingerprint(source)?details[id]?.version||randomUUID():randomUUID()})
   const reserveEdge=recentEdge(old,source,result[verified])
-  config[id]={...source,entry:result[verified],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
+  config[id]={...source,entry:result[verified],variant:result[selectedVariant],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
   if(reserveEdge)row.recentEdge=true
  }else if(active.length){
   if(active.some(s=>s.key==='directory'))expedite()

@@ -3,7 +3,7 @@ import {checkTarget} from './network.mjs'
 const hdURL=process.env.TV_HD_URL||'http://hd:8766'
 const sizes=[1080,720,540,360]
 const rates={1080:5500000,720:2900000,540:1600000,360:850000}
-export function variants(body,base,source){
+export function variants(body,base,source,all=false){
  const levels=new Map()
  for(const m of body.matchAll(/#EXT-X-STREAM-INF:([^\n]+)\r?\n([^#\r\n]+)/g)){
   const attrs=m[1],size=attrs.match(/RESOLUTION=(\d+)x(\d+)/)
@@ -13,13 +13,14 @@ export function variants(body,base,source){
   if(!height||!width||height>4320||width>8192||!bandwidth)continue
   try{
    const url=checkTarget(source,new URL(m[2].trim(),base))
-   const current=levels.get(height)
-   if(!current||current.bandwidth>bandwidth)levels.set(height,{height,width,bandwidth,url,avc:!attrs.includes('CODECS=')||/avc[13]/i.test(attrs)})
+   const key=all?url.href:height
+   const current=levels.get(key)
+   if(!current||!all&&current.bandwidth>bandwidth)levels.set(key,{height,width,bandwidth,url,avc:!attrs.includes('CODECS=')||/avc[13]/i.test(attrs)})
   }catch{}
  }
  // Identical media URIs cannot provide distinct renditions or redundancy.
  const seen=new Set()
- return [...levels.values()].sort((a,b)=>Number(b.avc)-Number(a.avc)||b.height-a.height)
+ return [...levels.values()].sort((a,b)=>Number(b.avc)-Number(a.avc)||b.height-a.height||a.bandwidth-b.bandwidth)
   .filter(x=>{
    if(seen.has(x.url.href))return false
    seen.add(x.url.href)
@@ -35,7 +36,8 @@ export function corresponding(part,list){
 }
 export async function ladder(row){
  if(!row)return []
- const levels=new Map((row.native||[]).filter(x=>x.avc===row.baseLevel?.avc).map(x=>[x.height,x]))
+ const levels=new Map()
+ for(const x of row.native||[])if(x.avc===row.baseLevel?.avc&&(!levels.has(x.height)||x===row.baseLevel))levels.set(x.height,x)
  if(fs.existsSync('private/hd.enabled')){
   try{
    const response=await fetch(hdURL+'/probe',{method:'POST',body:row.data,signal:AbortSignal.timeout(1500),redirect:'error'})
@@ -77,9 +79,11 @@ export async function rendition(part,height,loadNative){
  const item={part,size:0}
  cache.set(key,item)
  item.promise=(async()=>{
-  const native=part.native?.find(x=>x.height===height&&x.avc===part.baseLevel?.avc)
-  if(native){
-   try{return await loadNative(part,native)}catch{}
+  const candidates=part.native?.filter(x=>x.height===height&&x.avc===part.baseLevel?.avc)||[]
+  for(const native of candidates.slice(0,2)){
+   try{return await loadNative(part,native)}catch(e){
+    if(['HTTP 401','HTTP 403','HTTP 451','region','blocked','cdn'].includes(e.message))break
+   }
   }
   if(!sizes.includes(height)||!fs.existsSync('private/hd.enabled'))throw Error()
   const response=await fetch(hdURL+'/'+height,{method:'POST',body:part.data,redirect:'error',signal:AbortSignal.timeout(4700)})
