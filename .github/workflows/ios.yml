@@ -1,0 +1,28 @@
+name: Native iOS build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/ios/**'
+      - '.github/workflows/ios.yml'
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - run: bash mobile/ios/unsigned.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qingkong-iOS-unsigned
+          path: mobile/ios/build/Qingkong-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
