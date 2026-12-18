@@ -1,0 +1,144 @@
+package com.qingkong.live;
+import android.app.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import android.net.Uri;
+import android.graphics.drawable.GradientDrawable;
+import android.text.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+public class TV extends Activity {
+ final Handler ui=new Handler(Looper.getMainLooper());
+ final ExecutorService net=Executors.newSingleThreadExecutor();
+ volatile String cookie="";
+ String current="",title="",filter="";
+ boolean visible,busy;
+ int retry,generation;
+ TextView status;
+ Button account;
+ VideoView player;
+ ListView list;
+ JSONArray channels=new JSONArray();
+ final ArrayList<JSONObject> shown=new ArrayList<>();
+ final int lime=0xffb2f57c,white=0xfff1f6ff,navy=0xff101927;
+ int dp(int i){return Math.round(i*getResources().getDisplayMetrics().density);}
+ TextView label(String name,int size,int color){
+  TextView t=new TextView(this);t.setText(name);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);t.setPadding(dp(12),dp(6),dp(12),dp(6));return t;
+ }
+ Button button(String text){
+  Button b=new Button(this);b.setText(text);b.setTextColor(lime);b.setTextSize(14);b.setBackgroundColor(navy);return b;
+ }
+ public void onCreate(Bundle b){
+  super.onCreate(b);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xff0b1018);
+  root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
+  setContentView(root);
+  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
+  bar.addView(label("▶  晴空电视",21,white),new LinearLayout.LayoutParams(0,-2,1));
+  Button refresh=button("刷新");refresh.setOnClickListener(v->fetch());bar.addView(refresh);
+  account=button("登录");account.setOnClickListener(v->auth());bar.addView(account);root.addView(bar);
+  FrameLayout frame=new FrameLayout(this);frame.setBackgroundColor(0xff060b12);
+  player=new VideoView(this);frame.addView(player,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+  root.addView(frame,new LinearLayout.LayoutParams(-1,0,0.40f));
+  player.setMediaController(new MediaController(this));
+  status=label("正在同步频道…",14,lime);root.addView(status);
+  EditText search=new EditText(this);search.setHint("搜索频道或地区");search.setSingleLine();search.setTextSize(15);root.addView(search);
+  list=new ListView(this);list.setDividerHeight(dp(3));root.addView(list,new LinearLayout.LayoutParams(-1,0,0.60f));
+  search.addTextChangedListener(new TextWatcher(){
+   public void onTextChanged(CharSequence s,int a,int b,int c){filter=s.toString().trim().toLowerCase(Locale.ROOT);render();}
+   public void afterTextChanged(Editable e){}public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+  });
+  list.setOnItemClickListener((p,v,i,l)->{JSONObject x=shown.get(i);current=x.optString("id");title=x.optString("name");retry=0;play();});
+ }
+ void render(){
+  shown.clear();
+  for(int i=0;i<channels.length();i++){
+   JSONObject x=channels.optJSONObject(i);
+   if(x.optBoolean("available")&&(x.optString("id")+x.optString("name")+x.optString("group")).toLowerCase(Locale.ROOT).contains(filter))shown.add(x);
+  }
+  list.setAdapter(new BaseAdapter(){
+   public int getCount(){return shown.size();}
+   public Object getItem(int i){return shown.get(i);}
+   public long getItemId(int i){return i;}
+   public View getView(int i,View v,ViewGroup p){
+    JSONObject x=shown.get(i);boolean on=current.equals(x.optString("id"));
+    TextView t=label((on?"●  ":"▷  ")+x.optString("name")+"    ·    "+x.optString("group"),16,on?lime:white);
+    t.setMinHeight(dp(54));t.setBackgroundColor(on?0xff20344a:navy);return t;
+   }
+  });
+ }
+ void play(){
+  if(!visible||current.isEmpty())return;
+  final int id=++generation;
+  player.stopPlayback();status.setText(title+"  ·  正在连接");render();
+  Map<String,String> headers=new HashMap<>();if(!cookie.isEmpty())headers.put("Cookie",cookie);
+  player.setOnPreparedListener(m->{if(id==generation){status.setText(title+"  ·  直播中");ui.postDelayed(()->{if(id==generation)retry=0;},15000);}});
+  player.setOnErrorListener((m,a,b)->{reconnect(id);return true;});
+  player.setOnCompletionListener(m->reconnect(id));
+  player.setVideoURI(Uri.parse(Site.URL+"/live/"+current+".m3u8"),headers);player.start();
+ }
+ void reconnect(int id){
+  if(id!=generation||!visible)return;
+  int next=++generation;int delay=Math.min(20,2<<Math.min(4,retry++));
+  status.setText(title+"  ·  "+delay+" 秒后重连");
+  ui.postDelayed(()->{if(generation==next)play();},delay*1000L);
+ }
+ JSONObject api(String path,JSONObject body)throws Exception{
+  HttpURLConnection c=(HttpURLConnection)new URL(Site.URL+path).openConnection();
+  c.setConnectTimeout(9000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);
+  try{
+   if(!cookie.isEmpty())c.setRequestProperty("Cookie",cookie);
+   if(body!=null){
+    c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+    try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes("UTF-8"));}
+   }
+   if(c.getResponseCode()!=200)throw new IOException();
+   String value=c.getHeaderField("Set-Cookie");
+   if(value!=null&&value.startsWith("__Host-qk="))cookie=value.split(";")[0];
+   try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
+    StringBuilder s=new StringBuilder();String line;while((line=in.readLine())!=null)s.append(line);return new JSONObject(s.toString());
+   }
+  }finally{c.disconnect();}
+ }
+ void fetch(){
+  if(busy)return;busy=true;
+  net.execute(()->{
+   try{
+    JSONArray rows=api("/api/channels",null).getJSONArray("channels");
+    ui.post(()->{
+     busy=false;channels=rows;
+     boolean keep=false;for(int i=0;i<rows.length();i++)if(rows.optJSONObject(i).optString("id").equals(current))keep=true;
+     if(!keep&&!current.isEmpty()){generation++;player.stopPlayback();current="";}
+     int pos=list.getFirstVisiblePosition();render();list.setSelection(pos);
+     if(current.isEmpty())status.setText(shown.isEmpty()?"暂无可播频道，请登录或刷新":"选择频道开始观看");
+    });
+   }catch(Exception e){ui.post(()->{busy=false;status.setText("同步失败，稍后自动重试");});}
+  });
+ }
+ void auth(){
+  if(!cookie.isEmpty()){submit(null,null);return;}
+  LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(36,10,36,10);
+  EditText u=new EditText(this),p=new EditText(this);u.setHint("用户名");u.setSingleLine();p.setHint("密码");p.setInputType(129);
+  layout.addView(u);layout.addView(p);
+  new AlertDialog.Builder(this).setTitle("观看账号").setView(layout).setNegativeButton("取消",null).setPositiveButton("登录",(d,w)->submit(u.getText().toString().trim(),p.getText().toString())).show();
+ }
+ void submit(String name,String pass){
+  account.setEnabled(false);
+  net.execute(()->{
+   try{
+    api("/api/session",name==null?new JSONObject().put("logout",true):new JSONObject().put("name",name).put("password",pass));
+    if(name==null)cookie="";
+    ui.post(()->{account.setEnabled(true);generation++;player.stopPlayback();current="";account.setText(name==null?"登录":"退出");fetch();});
+   }catch(Exception e){ui.post(()->{account.setEnabled(true);status.setText("操作失败，请检查网络或账号");});}
+  });
+ }
+ final Runnable poll=new Runnable(){public void run(){if(visible){fetch();ui.postDelayed(this,30000);}}};
+ protected void onStart(){super.onStart();visible=true;poll.run();play();}
+ protected void onStop(){visible=false;generation++;ui.removeCallbacks(poll);player.stopPlayback();super.onStop();}
+ protected void onDestroy(){net.shutdownNow();super.onDestroy();}
+}

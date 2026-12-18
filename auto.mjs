@@ -1,8 +1,10 @@
+import {extra} from './directory.mjs'
 import fs from 'node:fs'
 import {matchMeta,parse} from './sources.mjs'
 
 const regions=['cn','hk','mo','global']
 const known=new Map([
+ ...extra.map(([id,,,tag])=>[tag,id]),
  ...Array.from({length:17},(_,i)=>['CCTV'+(i+1)+'.cn','cctv'+(i+1)]),
  ['CCTV4Asia.cn','cctv4'],['GuangdongSports.cn','gdsports'],['Jade.hk','jade'],['Pearl.hk','pearl'],
  ['TDMOuMun.mo','macau'],['TDMInformation.mo','info'],['RTHKTV31.hk','rthk31']
@@ -46,6 +48,9 @@ export function catalog(text){
   result.push(item(id,url,info,Number(info.match(/\((\d+)p\)/)?.[1]||0)))
  }
  return result
+}
+export function expedite(){
+ if(stats.checked)nextRun=Math.min(nextRun,Math.max(stats.checked+120000,Date.now()))
 }
 export async function discover(get){
  if(fetching||Date.now()<nextRun)return

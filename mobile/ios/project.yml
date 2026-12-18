@@ -1,0 +1,36 @@
+name: Qingkong
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Qingkong:
+    type: application
+    platform: iOS
+    sources:
+      - TV.swift
+      - Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qingkong.live
+        PRODUCT_NAME: Qingkong
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: 晴空电视
+        TVDomain: "$(TV_DOMAIN)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        "UISupportedInterfaceOrientations~ipad": [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+schemes:
+  Qingkong:
+    build:
+      targets:
+        Qingkong: all
+    archive:
+      config: Release

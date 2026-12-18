@@ -1,6 +1,7 @@
+import {viewer,login} from './accounts.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash} from 'node:crypto'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {fileURLToPath} from 'node:url'
@@ -10,8 +11,9 @@ import {feedPath} from './feeds.mjs'
 import {request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {config,status,startMonitor,report,fail} from "./monitor.mjs"
+let apkTime,apkHash
 const base=baseURL()
-const types={m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
+const types={apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
  r.setHeader('content-type',types[path.split('.').pop()])
@@ -49,8 +51,30 @@ http.createServer(async(q,r)=>{
  r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
- if(path==='/api/manage')return admin(q,r,report)
+ if(path==='/api/manage')return admin(q,r,report,status)
+ if(path==='/api/session')return login(q,r)
+ const user=viewer(q)
+ const accessible=id=>user.allow(id)&&active(id)
  if(q.method!=='GET')return r.writeHead(405).end()
+ if(path==='/apps')return file(r,'public/apps.html')
+ if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path)
+ if(path==='/apps/android.apk'){
+  r.setHeader('Content-Disposition','attachment; filename="qingkong.apk"')
+  return file(r,'private/mobile/android.apk')
+ }
+ if(path==='/api/apps'){
+  const apk='private/mobile/android.apk',tf='private/testflight.txt'
+  const stat=fs.statSync(apk,{throwIfNoEntry:false})
+  if(stat&&stat.mtimeMs!==apkTime){
+   apkHash=createHash('sha256').update(fs.readFileSync(apk)).digest('hex')
+   apkTime=stat.mtimeMs
+  }
+  const android=stat?apkHash:null
+  const candidate=fs.existsSync(tf)?fs.readFileSync(tf,'utf8').trim():''
+  const ios=/^https:\/\/testflight\.apple\.com\/join\/[a-zA-Z0-9]+$/.test(candidate)?candidate:null
+  r.setHeader('Content-Type','application/json')
+  return r.end(JSON.stringify({android,ios}))
+ }
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')
   r.setHeader('Referrer-Policy','no-referrer')
@@ -65,7 +89,7 @@ http.createServer(async(q,r)=>{
   return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))
  }
  if(path==='/api/channels'||path==='/live.m3u'){
-  const rows=directory(status(),active,base)
+  const rows=directory(status(),accessible,base).filter(x=>user.allow(x.id))
   if(path==='/live.m3u'){
    r.setHeader('content-type','audio/x-mpegurl; charset=utf-8')
    r.setHeader('content-disposition','attachment; filename="qingkong.m3u"')
@@ -74,17 +98,17 @@ http.createServer(async(q,r)=>{
   r.setHeader('content-type','application/json; charset=utf-8')
   return r.end(JSON.stringify({total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('content-type','application/json');return r.end(JSON.stringify(status()))}
+ if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?c:{id:c.id,state:'locked'});return r.end(JSON.stringify(snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
- return r.end(JSON.stringify(Object.keys(config).filter(active)))
+ return r.end(JSON.stringify(Object.keys(config).filter(accessible)))
  }
  let source,id
  try{
  const match=path.match(/^\/live\/([a-z0-9]+)\.m3u8$/)
  const item=routes.get(path)
  id=match?.[1]||item?.id
- if(!id||!active(id))return r.writeHead(404).end()
+ if(!id||!accessible(id))return r.writeHead(404).end()
  source=id==='demo'?{own:true,url:demo}:config[id]
  const root=playlist(id),url=item?.url||root
  const scoped=item?.edge?{...source,edge:item.edge}:source

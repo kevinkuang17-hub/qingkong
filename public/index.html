@@ -4,6 +4,7 @@
 @media(max-width:850px){#grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:620px){#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}header{gap:7px;height:70px}strong{font-size:18px}input{width:47%;font-size:14px;padding:10px}nav{gap:6px}button{padding:10px;font-size:14px}.poster{padding:36px 20px}.main{font-size:14px;padding:13px 17px}article .play{padding:13px;font-size:14px}article b{font-size:19px}.star{top:2px;right:0;font-size:18px}footer{flex-wrap:wrap}.controls{gap:6px}.hero{border-radius:16px}}
 .play:disabled,.main:disabled{cursor:default;filter:none}.main:disabled{background:#293748;color:#dce3ee}article:has(:disabled) b{opacity:.72}article:has(:disabled):hover{border-color:#253041}.star{z-index:1}</style>
 <header><i>▶</i><strong>晴空电视</strong><input aria-label="搜索频道" placeholder="搜索频道、台号…" type="search"></header>
+<div class="row" style="max-width:1240px;margin:0 auto 12px;padding:0 4%;flex-wrap:wrap;gap:10px"><a style="color:#b2f57c" href="/apps">下载客户端</a><button id="account">登录</button><form id="signin" hidden><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button>登录观看</button></form><small id="notice"></small></div>
 <main><section class="hero"></section><div class="row"><h2>频道大厅</h2><small id="count"></small></div><nav></nav><div id="grid"></div>
 <footer><span id="status" role="status">正在读取频道状态…</span><button id="refresh">刷新频道</button><button id="test">▷ 高清播放测试</button></footer></main>
 <script src="/channels.js"></script><script src="/hls.js"></script><script>
@@ -11,7 +12,7 @@ const $=s=>document.querySelector(s),hero=$('.hero')
 let tab=0,fav=[],live=[],hls
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 let state='loading',health={},playing=null,refreshing=false
-const labels={empty:'暂无线路',checking:'检测中',online:'源可达',expired:'已到期',offline:'已配置 · 检测失败',unstable:'连接不稳',fallback:'已切换线路'}
+const labels={locked:'需要观看权限',empty:'暂无线路',checking:'检测中',online:'源可达',expired:'已到期',offline:'已配置 · 检测失败',unstable:'连接不稳',fallback:'已切换线路'}
 function availability(c){
  if(live.includes(c[0]))return '站内播放 ▶'
  if(state==='ready'&&health[c[0]]?.state==='offline'){
@@ -34,7 +35,7 @@ function stop(){
 }
 function poster(){
  stop();playing=null
- const subset=channels.filter(c=>tab===4||c[3]===tab||(tab===5&&fav.includes(c[0])))
+ const subset=channels.filter(c=>tab===5||c[3]===tab||(tab===6&&fav.includes(c[0])))
  const c=subset.find(c=>live.includes(c[0]))||subset[0]||channels.find(c=>live.includes(c[0]))||channels[0]
  const desc=live.includes(c[0])?'站内直播 · 自动匹配画质':state==='error'?'暂时无法获取频道状态，请刷新。':state==='loading'?'正在查询直播源…':availability(c)+' · 状态会自动更新，可先收藏。'
  hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+desc+'</p>'+watch(c,availability(c))+'</div>'
@@ -44,9 +45,9 @@ function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace
 function render(){
 $('nav').innerHTML=groups.map((g,i)=>'<button data-i="'+i+'" class="'+(tab===i?'active':'')+'">'+g+'</button>').join('')
 const term=norm($('input').value)
-const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===4||tab===c[3]||tab===5&&fav.includes(c[0]))
+const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===5||tab===c[3]||tab===6&&fav.includes(c[0]))
 $('#count').textContent=list.filter(c=>live.includes(c[0])).length+' 已接入 / '+list.length+' 个频道'
-$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+availability(c)+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
+$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+availability(c)+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
 }
 function play(id,resume=false){
 if(id!=='demo'&&!live.includes(id))return
@@ -119,6 +120,19 @@ async function refresh(){
  render()
 }
 $('#refresh').onclick=refresh
+let account=''
+async function session(body){
+ try{
+  const response=await fetch('/api/session',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+  if(!response.ok)throw Error()
+  account=(await response.json()).name
+  $('#account').textContent=account?account+' · 退出':'登录'
+  if(body)location.reload()
+ }catch{$('#notice').textContent='登录失败，请检查账号或稍后重试'}
+}
+$('#account').onclick=()=>account?session({logout:true}):$('#signin').hidden=!$('#signin').hidden
+$('#signin').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);session({name:f.get('username'),password:f.get('password')})}
+session()
 poster();render();refresh()
 setInterval(()=>{if(!document.hidden||playing)refresh()},5000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

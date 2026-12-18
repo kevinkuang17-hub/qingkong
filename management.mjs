@@ -1,3 +1,4 @@
+import {audience,changeAudience} from './accounts.mjs'
 import fs from 'node:fs'
 import {createHash,timingSafeEqual,randomUUID} from 'node:crypto'
 import {ids} from './directory.mjs'
@@ -45,7 +46,7 @@ export function validate(row){
  if(id==='subscription'&&!origins.length)throw Error()
  return {id,url:url.href,until,origins,priority:row.priority===2?2:1}
 }
-export async function admin(q,r,report){
+export async function admin(q,r,report,status){
  r.setHeader('Content-Type','application/json')
  r.setHeader('Cache-Control','private, no-store')
  const fail=code=>r.writeHead(code).end('{}')
@@ -61,7 +62,8 @@ export async function admin(q,r,report){
    q.setEncoding('utf8')
    for await(const p of q){body+=p;if(body.length>32768)return fail(413)}
    const change=JSON.parse(body)
-   if(change.action==='providers')saveProviders(change)
+   if(['public','account'].includes(change.action))await changeAudience(change)
+   else if(change.action==='providers')saveProviders(change)
    else{
    const rows=entries()
    const index=rows.findIndex(x=>x.key===change.key)
@@ -78,6 +80,6 @@ export async function admin(q,r,report){
    fs.renameSync(path+'.tmp',path)
    }
   }else if(q.method!=='GET')return fail(405)
-  r.end(JSON.stringify({rows:entries(),providers:providers(),candidates:candidates(),report:report()}))
+  r.end(JSON.stringify({audience:audience(),status:status(),rows:entries(),providers:providers(),candidates:candidates(),report:report()}))
  }catch{fail(400)}
 }

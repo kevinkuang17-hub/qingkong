@@ -1,0 +1,56 @@
+# 晴空电视原生客户端与观看权限
+
+## 部署服务
+
+在运行中的服务器执行以下命令。部署沿用原 Docker Compose 配置、域名、HTTPS 和反向代理，不新增端口。重启会清除在线会话，账号和分组配置保留。
+
+```sh
+cd /opt/qingkong
+git pull --ff-only origin main
+docker compose restart app
+./build-android.sh
+```
+
+Android 构建使用 x86_64 Linux、Docker、curl 和能够下载 Google Android SDK 的网络。脚本读取 .env 内的 TV_DOMAIN，也可以执行 `TV_DOMAIN=你的域名 ./build-android.sh`，域名不带 https://。先阅读并接受适用的 Android SDK 许可。下载的 SDK 压缩包保存在项目同级的 qingkong-android-sdk，构建前验证 SHA-256。构建失败时已部署的服务和原 APK 保持可用。
+
+打开网站的 /apps。安卓扫码直达已签名 APK，用户核对哈希、允许浏览器安装本次下载的应用并确认安装。首次发布后务必离线备份项目同级的 qingkong-android-keys 整个目录，包括密钥和密码。不要将它们放入仓库或网站公开目录。丢失密钥后无法在原安装上覆盖升级。升级时递增 mobile/android/AndroidManifest.xml 的 versionCode 和 versionName，重跑脚本，使用原签名目录。安装包保存在 private/mobile/android.apk。构建服务器不应向非管理员开放写入。
+
+Android 8.0 起，原生 Java 界面，VideoView 播放 HLS。iOS 16 起，SwiftUI、AVPlayer 和系统播放控件。两端均支持搜索、登录、刷新、直播错误重连。每 30 秒从同一站点同步可播放频道。应用只连接构建时设置的 HTTPS 站点。没有内置第三方直播地址或管理密钥。
+
+## 账号与观看范围
+
+登录 /admin，打开「用户与观看权限」。管理员仍用服务器管理密钥。普通观看账号不能管理来源，也不能新增用户。
+
+1. 新建小写用户名，设至少 10 位密码，勾选额外分组并保存。
+2. 默认所有分组公开以保持旧站点兼容。取消对游客公开的分组并保存后，该组只允许有对应授权的观看账号播放。若希望全面登录，关闭所有公开分组。演示片始终公开。
+3. 观看者在网站或客户端登录。权限为公开组和账户组的并集。管理员可改密码、修改分组、停用、删除。编辑后旧会话失效。已下载的缓存片段可以继续播放到缓存结束。
+4. 用户名、scrypt 密码摘要和授权保存在 private/audience.json，备份时保护该文件。会话为 HTTPS 安全 Cookie，最长 24 小时，进程重启后重新登录。安卓进程退出后重新登录。只有登录观看账号后才有相应私有直播权限，管理密钥不作为播放器凭据。
+5. /api/channels、/live.m3u、/live/频道.m3u8 与 /stream/ 分片均按访问者权限检查。无 Cookie 的外部播放器只收到公开分组。Cloudflare 和其他代理切勿缓存这些路径或 /api/*。后台中的订阅链接不含私人凭证。
+
+## iOS 签名和扫码发布
+
+没有 Apple Developer 资格时不能向公众发布原生安装包，mobileconfig 不能代替签名。此目录提供原生源码及 XcodeGen 工程定义，未提供伪装成应用的网页快捷方式。
+
+在装有 Xcode 的 Mac 上登录开发者账号，安装 XcodeGen，填入实际域名、Team ID 和唯一的 App ID。首次上传前在 App Store Connect 建立对应的应用记录。脚本生成 Xcode 工程并以自动签名归档。
+
+```sh
+brew install xcodegen
+cd mobile/ios
+TV_DOMAIN=tv.example.com TEAM_ID=YOUR_TEAM BUNDLE_ID=com.example.tv BUILD_NUMBER=1 ./archive.sh
+```
+
+在 Xcode Organizer 选择 Distribute App 和 App Store Connect，上传并按苹果流程配置 TestFlight 外部测试组、测试说明和所需审核。每次上传递增 BUILD_NUMBER。取得真实公开邀请链接后，在服务器项目目录执行以下命令，将示例替换成自己的邀请链接。
+
+```sh
+printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/testflight.txt
+```
+
+刷新 /apps 后会显示本地生成的 iOS 邀请二维码。用户安装 TestFlight，扫码接受邀请并确认安装。链接无效或未配置时不展示二维码。测试版本有有效期，到期前需要更新版本。分发前请确认频道、地区和平台的内容分发许可。
+
+## 直播可靠性
+
+常规公开目录同步为 15 分钟。目录线路全部失败时提前安排同步，距离上次至少两分钟。失效后复查备用源，优先保留同等级健康线路，高优先级主源需连续两次检测通过才从可用备用线路回切。遇到播放器代理请求故障时触发强制复测。有媒体序号的直播清单若连续 75–300 秒序号和尾片路径都不变，会标记停止更新。新节点失败时仅在原地址短期有效且策略仍允许时复测原节点。备用线路不足时仍需补充独立来源。
+
+进入 /admin 的「自动匹配频道」，核对新增来源与分发地址，只批准拥有转播权限的可信来源。动态公网节点由管理员按协议、端口和央视路径选择开启。地区限制、权限不足和供应商停播不能通过重试解决。
+
+扫码页使用 qrcode-generator 1.4.4，© 2009 Kazuhiko Arase，MIT 许可。二维码在浏览器本地生成。

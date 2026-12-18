@@ -1,9 +1,25 @@
 import fs from 'node:fs'
-export const groups=['CCTV 央视','香港','澳门','广东']
+export const groups=['CCTV 央视','香港','澳门','广东','卫视']
 const cctv='综合 财经 综艺 中文国际 体育 电影 国防军事 电视剧 纪录 科教 戏曲 社会与法 新闻 少儿 音乐 奥林匹克 农业农村'.split(' ')
 const numbers='一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七'.split(' ')
 export const channels=cctv.map((n,i)=>['cctv'+(i+1),'CCTV-'+(i+1),n,0,'央视'+numbers[i]+'套 央视'+(i+1)+'套'])
 channels.push(['jade','TVB','翡翠台',1],['pearl','TVB','明珠台',1],['rthk31','RTHK 31','港台电视31',1,'香港電台電視31'],['macau','TDM','澳视澳门',2],['info','TDM','澳门资讯',2],['gdsports','GDTV','广东体育',3,'广东体育频道 广东体育台 廣東體育頻道 廣東體育台 GDTV体育 GD Sports'])
+export const extra=[
+ ['gdtv', '广东卫视', 3, 'GuangdongSatelliteTV.cn'],
+ ['sztv', '深圳卫视', 3, 'ShenzhenSatelliteTV.cn'],
+ ['phoenix', '凤凰中文台', 1, 'PhoenixChineseChannel.hk'],
+ ['phoenixnews', '凤凰资讯台', 1, 'PhoenixInfoNewsChannel.hk'],
+ ['rthk32', '港台电视32', 1, 'RTHKTV32.hk'],
+ ['tdmsports', '澳门体育', 2, 'TDMSports.mo'],
+ ['tdmshow', '澳门综艺', 2, 'TDMEntertainment.mo'],
+ ['tdmsat', '澳门卫视', 2, 'TDMMacauSatellite.mo'],
+ ['hunan', '湖南卫视', 4, 'HunanTV.cn'],
+ ['zhejiang', '浙江卫视', 4, 'ZhejiangSatelliteTV.cn'],
+ ['jiangsu', '江苏卫视', 4, 'JiangsuSatelliteTV.cn'],
+ ['beijing', '北京卫视', 4, 'BeijingSatelliteTV.cn'],
+ ['dragon', '东方卫视', 4, 'DragonTV.cn']
+]
+for(const [id,title,group,tag] of extra)channels.push([id,id.toUpperCase(),title,group,tag])
 export const ids=channels.map(c=>c[0])
 export function baseURL(){
  const env=fs.existsSync('.env')?fs.readFileSync('.env','utf8'):''

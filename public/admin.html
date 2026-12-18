@@ -10,6 +10,13 @@
 <section id="login"><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" required></label><button type="submit">进入管理</button></form><p>在服务器运行 ./setup-admin.sh 获取密钥。关闭或刷新本页后需重新登录。</p></section>
 <main hidden>
 <header><p id="summary"></p><button id="logout">退出</button></header>
+<details><summary>用户与观看权限</summary>
+<p>游客与登录用户均可看公开分组。关闭全部公开分组后仅授权用户可观看直播。停用账号会注销该账号，公开内容仍可访问。</p>
+<div id="guests"></div><button id="savePublic">保存公开范围</button>
+<hr><form id="person"><div class="row"><label>观看账号<input required id="uname" pattern="[a-z0-9_.\-]{3,32}" placeholder="3–32 位小写字母、数字、点、下划线或横线"></label>
+<label>密码<input id="pwd" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位，编辑时留空保留原密码"></label></div>
+<p>额外授权分组</p><div id="rights"></div>
+<button type="submit">保存账号</button><button type="button" id="newPerson">新建 / 清空</button></form><div id="people"></div></details>
 <details id="feed" open><summary>晴空电视订阅</summary>
 <p id="totals"></p>
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
@@ -41,4 +48,4 @@
 <details><summary id="cTitle">公开目录候选</summary><p>已设置自动匹配的来源无需逐条填写。这里只用于查看候选和手动指定单条线路。</p><div id="candidates"></div></details>
 
 </main>
-<script src="/channels.js"></script><script src="/admin.js?v=304"></script></html>
+<script src="/channels.js"></script><script src="/admin.js?v=305"></script></html>

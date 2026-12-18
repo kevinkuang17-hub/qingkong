@@ -148,13 +148,15 @@ async function update(change){
   const response=await fetch('/api/manage',{headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},method:change?'POST':'GET',body:change?JSON.stringify(change):undefined})
   if(!response.ok)throw Error(({401:'管理密钥无效',503:'后台未初始化，请先运行 setup-admin.sh',409:'线路重复或已被修改'})[response.status]||'保存或读取失败，请检查地址、域名、到期时间和权限。')
   const data=await response.json()
-  const status=await (await fetch('/api/status')).json()
+  const status=data.status
+  drawAccounts(data.audience)
   if(change?.action==="providers"){dirty=false;current=""}
   render(data,status)
   if(change){if(!change.action)reset();message('已保存，后台正在检测。')}
   el('login').hidden=true
   document.querySelector('main').hidden=false
   if(!timer)timer=setInterval(()=>update(),5000)
+  return true
  }catch(e){message(e.message)}
  finally{loading=false}
 }
@@ -172,3 +174,39 @@ el('edit').onsubmit=e=>{
 }
 el('cancel').onclick=reset
 el('logout').onclick=()=>location.reload()
+
+let lastAudience='',editingDisabled=false
+function options(id,access){
+ el(id).replaceChildren()
+ groups.slice(0,-2).forEach((g,i)=>{
+  const l=document.createElement('label'),b=document.createElement('input')
+  b.type='checkbox';b.value=i;b.checked=access.includes(i)
+  l.append(b,g+'　');el(id).append(l)
+ })
+}
+const selectedGroups=id=>Array.from(el(id).querySelectorAll(':checked'),x=>Number(x.value))
+function drawAccounts(data){
+ const stamp=JSON.stringify(data)
+ if(stamp===lastAudience)return
+ lastAudience=stamp
+ options('guests',data.public)
+ el('people').replaceChildren()
+ for(const u of data.users)card('people',u.name+(u.disabled?' · 已停用':''),u.access.map(i=>groups[i]).join('、')||'仅公开频道',{
+  编辑:()=>{editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access);el('pwd').value=''},
+  [u.disabled?'启用':'停用']:()=>update({...u,action:'account',disabled:!u.disabled}),
+  删除:()=>confirm('删除 '+u.name+' 的观看账号？')&&update({...u,action:'account',remove:true})
+ })
+}
+el('savePublic').onclick=()=>confirm('修改公开频道？取消公开的分组需要登录并获得授权才能播放。')&&update({action:'public',access:selectedGroups('guests')})
+function clearAccount(){editingDisabled=false;el('person').reset();el('uname').readOnly=false;options('rights',[])}
+clearAccount()
+el('newPerson').onclick=clearAccount
+el('person').onsubmit=async e=>{
+ e.preventDefault()
+ if(!el('uname').readOnly&&JSON.parse(lastAudience).users.some(u=>u.name===el('uname').value)){
+  message('账号已存在，请点击该账号的编辑按钮。')
+  return
+ }
+ const ok=await update({action:'account',name:el('uname').value,password:el('pwd').value,access:selectedGroups('rights'),disabled:editingDisabled})
+ if(ok)clearAccount()
+}

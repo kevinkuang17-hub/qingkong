@@ -1,13 +1,20 @@
-import {automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
+import {expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
 import {feeds} from './feeds.mjs'
 import {entries,providers} from './management.mjs'
 import {request,checkTarget,readText} from './network.mjs'
 
 // Signed playlist addresses never enter JSON reports or public status.
-const verified=Symbol('verified playlist')
+const verified=Symbol('verified playlist'),progress=Symbol('live progress')
+export function trackProgress(result,previous,now=Date.now()){
+ const mark=result[progress],old=previous?.[progress]
+ if(!mark)return result
+ mark.since=old?.value===mark.value?old.since:now
+ if(now-mark.since>=mark.window)return {ok:false,reason:'直播清单停止更新',[progress]:mark}
+ return result
+}
 export const config=Object.create(null)
 const valid=s=>s&&Date.parse(s.until)>Date.now()
 const details={},subCache=new Map(),checks=new Map(),urgent=new Set()
@@ -75,7 +82,13 @@ export async function measure(s,send=request){
    }
    if(size<188)throw Error('segment')
    const ms=Math.max(1,Math.round(performance.now()-start))
-   return {ok:true,ms,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
+   const sequence=body.match(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m)?.[1]
+   const target=Number(body.match(/^#EXT-X-TARGETDURATION:(\d+)/m)?.[1]||10)
+   const mark=sequence&&!body.includes('#EXT-X-ENDLIST')?{
+    value:createHash('sha256').update(sequence+' '+new URL(refs.at(-1),base).pathname).digest('hex'),
+    window:Math.max(75000,Math.min(300000,target*5000))
+   }:undefined
+   return {ok:true,ms,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
   }
   throw Error('format')
  }catch(e){return {ok:false,reason:reason(e),...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
@@ -83,6 +96,15 @@ export async function measure(s,send=request){
 export async function recover(source,previous,send=request){
  const result=await measure(source,send)
  if(result.ok||!previous||!valid(source)||!['连接或配置异常','HTTP 502','HTTP 503','HTTP 504','CDN 未授权','无效 HLS 清单','分片无效'].includes(result.reason))return result
+ // A directory may hand out a different edge on every lookup. Test the
+ // last verified entry against today's policy before dropping a live stream.
+ const entry=previous?.entry
+ if(entry&&entry.expires>Date.now()&&['CDN 未授权','HTTP 502','HTTP 503','HTTP 504','连接或配置异常'].includes(result.reason)){
+  const pinned=await measure(source,(url,options)=>send(url.href===source.url?new URL(entry.url):url,{
+   ...options,source:entry.edge?{...source,edge:entry.edge}:source
+  }))
+  if(pinned.ok)return {...pinned,[verified]:entry,repair:'新节点异常，原节点复测通过'}
+ }
  const retry=await measure(source,send)
  return retry.ok?{...retry,repair:retry.repair||'重试后恢复'}:result
 }
@@ -100,6 +122,16 @@ function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[
 export function choose(lines){
  return lines.filter(l=>l.result.ok&&valid(l.source)).sort((a,b)=>a.source.priority-b.source.priority||a.result.ms-b.result.ms)[0]
 }
+export function stableChoice(checked,old,force=false){
+ const current=old&&checked.find(x=>x.result.ok&&valid(x.source)&&fingerprint(x.source)===fingerprint(old))
+ if(force&&current){
+  const backup=choose(checked.filter(x=>x!==current))
+  if(backup){current.result.streak=0;return backup}
+ }
+ const best=choose(checked)
+ if(current&&(current.source.priority===best.source.priority||(best.result.streak||0)<2))return current
+ return best
+}
 async function probe(id,lines,keep){
  const old=config[id],before=details[id]||{}
  if(old&&!lines.some(s=>valid(s)&&s.key===old.key))delete config[id]
@@ -111,22 +143,34 @@ async function probe(id,lines,keep){
   const key=id+fingerprint(s)
   keep.add(key)
   let result=checks.get(key)
-  if(!result||Date.now()-result.checked>=(result.ok?30000:result.reason==='上游地区限制'?300000:15000)||force&&old&&s.url===old.url){
-   result={...await recover(s,old&&fingerprint(old)===fingerprint(s)),id,key:s.key,checked:Date.now()}
+  if(!result||Date.now()-result.checked>=(result.ok?30000:result.reason==='上游地区限制'?300000:15000)||force){
+   const streak=result?.streak||0
+   const last=old&&fingerprint(old)===fingerprint(s)?old:null
+   const next=await recover(s,last)
+   result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
+   result.streak=result.ok?streak+1:0
    checks.set(key,result)
   }
   checked.push({source:s,result})
  }
- const preferred=choose(checked)
- const best=old&&checked.find(x=>x.result.ok&&valid(x.source)&&x.source.priority===preferred?.source.priority&&fingerprint(x.source)===fingerprint(old))||preferred
+ if(old&&!checked.some(x=>x.result.ok&&fingerprint(x.source)===fingerprint(old))){
+  for(const x of checked)if(Date.now()-x.result.checked>4000){
+   const s=x.source
+   x.result={...trackProgress(await measure(s),x.result),id,key:s.key,checked:Date.now()}
+   x.result.streak=x.result.ok?1:0
+   checks.set(id+fingerprint(s),x.result)
+  }
+ }
+ const best=stableChoice(checked,old,force)
  const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
-   version:old&&fingerprint(old)===fingerprint(source)?before.version:randomUUID()})
+   version:!force&&old&&fingerprint(old)===fingerprint(source)?before.version:randomUUID()})
   config[id]={...source,entry:result[verified]}
  }else if(active.length){
+  if(active.some(s=>s.key==='directory'))expedite()
   row.state='offline'
   row.reason=checked.find(x=>x.result.needed)?.result.reason||checked[0].result.reason
   // Keep a working URL while its provider rotates to an invalid replacement.
@@ -136,6 +180,7 @@ async function probe(id,lines,keep){
    row.state='fallback';row.version=before.version;row.reason='新地址异常，沿用旧源'
   }else delete config[id]
  }else delete config[id]
+ if(best&&old&&fingerprint(best.source)!==fingerprint(old)){row.state='fallback';row.reason='已自动切换可用线路'}
  if(checked.length>1)row.lines=checked.map(({result},i)=>'线路 '+(i+1)+' '+(result.ok?'可达':result.reason))
  if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
  details[id]=row

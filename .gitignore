@@ -18,3 +18,13 @@ imports/*
 feeds/*
 !feeds/.gitkeep
 private/
+*.jks
+*.p12
+*.mobileprovision
+*.ipa
+*.apk
+*.idsig
+mobile/ios/build/
+*.xcodeproj/
+!mobile/ios/Assets.xcassets/**/Contents.json
+!mobile/ios/Assets.xcassets/Contents.json
