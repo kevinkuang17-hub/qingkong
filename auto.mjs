@@ -15,6 +15,7 @@ export function globalCatalog(body){
  const result=[]
  for(const row of rows){
   const id=known.get(row?.channel)
+  if(id==='dwenglish'&&row.feed!=='English')continue
   if(!id||row.user_agent||row.referrer||typeof row.url!=='string'||!Array.isArray(row.labels))continue
   if(row.labels.some(label=>!['Geo-blocked','Not 24/7'].includes(label)))continue
   let url

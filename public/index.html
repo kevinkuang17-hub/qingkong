@@ -25,7 +25,7 @@ function availability(c){
 function watch(c,label){
  return '<button class="play" data-play="'+c[0]+'" '+(live.includes(c[0])?'':'disabled')+'>'+label+'</button>'
 }
-let reconnectTimer,attempts=0,watchdog
+let reconnectTimer,attempts=0,watchdog,offlineSince=0
 function stop(){
  clearTimeout(reconnectTimer);clearTimeout(watchdog)
  reconnectTimer=null
@@ -35,7 +35,7 @@ function stop(){
 }
 function poster(){
  stop();playing=null
- const subset=channels.filter(c=>tab===5||c[3]===tab||(tab===6&&fav.includes(c[0])))
+ const subset=channels.filter(c=>tab===groups.length-2||c[3]===tab||(tab===groups.length-1&&fav.includes(c[0])))
  const c=subset.find(c=>live.includes(c[0]))||subset[0]||channels.find(c=>live.includes(c[0]))||channels[0]
  const desc=live.includes(c[0])?'站内直播 · 自动匹配画质':state==='error'?'暂时无法获取频道状态，请刷新。':state==='loading'?'正在查询直播源…':availability(c)+' · 状态会自动更新，可先收藏。'
  hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+desc+'</p>'+watch(c,availability(c))+'</div>'
@@ -45,14 +45,14 @@ function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace
 function render(){
 $('nav').innerHTML=groups.map((g,i)=>'<button data-i="'+i+'" class="'+(tab===i?'active':'')+'">'+g+'</button>').join('')
 const term=norm($('input').value)
-const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===5||tab===c[3]||tab===6&&fav.includes(c[0]))
+const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||tab===c[3]||tab===groups.length-1&&fav.includes(c[0]))
 $('#count').textContent=list.filter(c=>live.includes(c[0])).length+' 已接入 / '+list.length+' 个频道'
-$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+availability(c)+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
+$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+availability(c)+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
 }
 function play(id,resume=false){
 if(id!=='demo'&&!live.includes(id))return
 const old=$('video'),muted=old?.muted,volume=old?.volume
-stop();playing=id
+stop();playing=id;offlineSince=0
 if(!resume)attempts=0
 const c=channels.find(c=>c[0]===id)
 hero.innerHTML='<video controls playsinline autoplay '+(!c?'loop muted':'')+'></video><div class="controls">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'<span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button id="retry">重试</button><button id="close">关闭</button></div>'
@@ -72,7 +72,7 @@ v.onwaiting=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v
 v.onpause=()=>clearTimeout(watchdog)
 v.onplaying=()=>{attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(window.Hls&&Hls.isSupported()){
- hls=new Hls();hls.attachMedia(v);hls.loadSource(url)
+ hls=new Hls({liveSyncDurationCount:5,maxBufferLength:35,backBufferLength:15});hls.attachMedia(v);hls.loadSource(url)
  hls.on(Hls.Events.MANIFEST_PARSED,(_,data)=>data.levels.forEach((l,i)=>s.add(new Option(l.height?l.height+'p':Math.round(l.bitrate/1000)+' kbps',i))))
  s.onchange=()=>hls.currentLevel=Number(s.value)
  hls.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)reconnect()})
@@ -101,11 +101,16 @@ async function refresh(){
   health=Object.fromEntries(data.channels.map(item=>[item.id,item]))
   live=channels.map(c=>c[0]).filter(id=>['online','unstable','fallback'].includes(health[id]?.state))
   if(playing&&playing!=='demo'){
-   if(!live.includes(playing)&&$("video")){
+   const player=$('video')
+   const item=health[playing]
+   if(item?.state!=='offline')offlineSince=0
+   else offlineSince||=Date.now()
+   const draining=offlineSince&&Date.now()-offlineSince<35000&&player&&!player.paused&&(player.readyState>=3||item?.continuous)
+   if(!live.includes(playing)&&player&&!draining){
     stop()
     hero.innerHTML='<div class="poster"><h1>'+channels.find(c=>c[0]===playing)[2]+'</h1><p>直播源暂不可用，恢复后自动重连。</p><button id="close">关闭</button></div>'
     $('#close').onclick=poster
-   }else if(live.includes(playing)&&before!==health[playing]?.version)play(playing,true)
+   }else if(live.includes(playing)&&before!==health[playing]?.version&&(!health[playing]?.continuous||!$('video')))play(playing,true)
   }
   state='ready'
   $('#status').textContent=live.length?'可播放 '+live.length+' 台':'暂无可播放频道，可使用测试片检查播放器。'

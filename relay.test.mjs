@@ -1,0 +1,76 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {align,Window,parseMedia,vtt,bufferPart} from './relay.mjs'
+import {identify} from './sources.mjs'
+import {globalCatalog} from './auto.mjs'
+const line=host=>({url:'https://'+host+'.example/index.m3u8',until:'2099-01-01'})
+const a=line('a'),b=line('b')
+const content=n=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+n+'\n'+[0,1,2].map(i=>'#EXTINF:5,\n'+(n+i)+'.ts').join('\n')
+test('primary failure, independent sequence on standby and retained authorized segments',async()=>{
+ let failed=false,sequence=1000
+ const send=async u=>{
+  if(u.hostname==='a.example'&&failed)throw Error('offline')
+  if(u.pathname.endsWith('.m3u8'))return new Response(content(u.hostname==='b.example'?sequence:20))
+  return new Response(Buffer.alloc(188*3,71))
+ }
+ const w=new Window('gdnews')
+ const next=()=>{w.lastCheck=0;return w.update([a,b],()=>true,send)}
+ await next()
+ const old=w.manifest().trim().split('\n').at(-1)
+ failed=true
+ await next()
+ assert.equal(w.rows.length,4)
+ assert.deepEqual(w.rows.map(r=>r.number),[0,1,2,3])
+ assert.match(w.manifest(),/#EXT-X-DISCONTINUITY\n/)
+ assert.doesNotMatch(w.manifest(),/example/)
+ const pools=new Map([['gdnews',{allowed:[a,b]}]])
+ let status
+ const response={setHeader(){},end(data){if(data)status=200},writeHead(n){status=n;return this}}
+ await bufferPart(old,pools,()=>true,response)
+ assert.equal(status,200)
+ await bufferPart(old,pools,()=>false,response)
+ assert.equal(status,404)
+ pools.get('gdnews').allowed=[b]
+ await bufferPart(old,pools,()=>true,response)
+ assert.equal(status,404)
+ for(let i=0;i<10;i++){sequence++;await next()}
+ assert.match(w.manifest(),/#EXT-X-DISCONTINUITY-SEQUENCE:1/)
+ assert.equal(w.rows.length,9)
+ w.clear()
+})
+test('keep incompatible formats on native proxy and reject unauthorized media URLs',async()=>{
+ for(const tag of ['KEY','MAP','BYTERANGE','ENDLIST'])assert.throws(()=>parseMedia(content(0)+'#EXT-X-'+tag,a.url))
+ await assert.rejects(new Window('a').batch(a,async()=>new Response(content(0).replace('0.ts','https://other.example/0.ts'))),/cdn/)
+})
+test('Guangdong aliases and exact English feed',()=>{
+ for(const label of ['广东新闻频道','廣東新聞 HD','GuangdongNewsChannel.cn@HD','GDTV 新闻','广东新闻台'])assert.equal(identify(label),'gdnews')
+ const items=['Arabic','English'].map(feed=>({channel:'DW.de',url:a.url,feed,labels:[]}))
+ assert.equal(globalCatalog(JSON.stringify(items)).length,1)
+})
+test('subtitle PTS map and cue bounds',()=>{
+ const text=vtt({pts:90000,cues:[[0.1,9,'天气预报']]},5)
+ assert.match(text,/MPEGTS:90000/)
+ assert.match(text,/00:00:00.100 --> 00:00:05.000\n天气预报/)
+ assert.equal(vtt(null,4),'WEBVTT\n\n')
+})
+test('program dates select the next frame window even when backup is 40s ahead',()=>{
+ const row=n=>({date:n*5000,duration:5,seq:n})
+ const history=[row(9),row(10)]
+ assert.equal(align(history,Array.from({length:12},(_,n)=>row(n+7)))[0].seq,11)
+ assert.deepEqual(align(history,[row(7),row(8)]),[])
+ assert.deepEqual(align([{hash:'a'},{hash:'b'}],[{hash:'a'},{hash:'b'},{hash:'c'},{hash:'d'}]),[{hash:'c'},{hash:'d'}])
+})
+test('short single-feed outage reuses the current playlist and catches up in sequence',async()=>{
+ const win=new Window('gdnews')
+ const send=async u=>u.pathname.endsWith('m3u8')?new Response(content(n)):new Response(Buffer.alloc(188*3,71))
+ let n=40
+ await win.update([a],()=>true,send)
+ const before=win.manifest()
+ win.lastCheck=0
+ await assert.rejects(win.update([a],()=>true,async()=>{throw Error('timeout')}))
+ assert.equal(win.manifest(),before)
+ n=42
+ await win.update([a],()=>true,send)
+ assert.deepEqual(win.rows.map(r=>r.seq),[40,41,42,43,44])
+ win.clear()
+})

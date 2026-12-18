@@ -10,7 +10,8 @@ import {baseURL,directory,m3u,groups,channels} from './directory.mjs'
 import {feedPath} from './feeds.mjs'
 import {request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
-import {config,status,startMonitor,report,fail} from "./monitor.mjs"
+import {relay,continuous,bufferPart,reserve} from './relay.mjs'
+import {config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
 let apkTime,apkHash
 const base=baseURL()
 const types={apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
@@ -51,7 +52,7 @@ http.createServer(async(q,r)=>{
  r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
- if(path==='/api/manage')return admin(q,r,report,status)
+ if(path==='/api/manage')return admin(q,r,report,()=>{const data=status();for(const c of data.channels)c.reserve=reserve(c.id);return data})
  if(path==='/api/session')return login(q,r)
  const user=viewer(q)
  const accessible=id=>user.allow(id)&&active(id)
@@ -98,18 +99,25 @@ http.createServer(async(q,r)=>{
   r.setHeader('content-type','application/json; charset=utf-8')
   return r.end(JSON.stringify({total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?c:{id:c.id,state:'locked'});return r.end(JSON.stringify(snapshot))}
+ if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...c,continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(accessible)))
  }
  let source,id
  try{
- const match=path.match(/^\/live\/([a-z0-9]+)\.m3u8$/)
+ if(path.startsWith('/buffer/'))return await bufferPart(path,poolsById,user.allow,r)
+ const match=path.match(/^\/(?:live|video|sub)\/([a-z0-9]+)\.m3u8$/)
  const item=routes.get(path)
  id=match?.[1]||item?.id
- if(!id||!accessible(id))return r.writeHead(404).end()
+ if(!id||!user.allow(id)||(!active(id)&&!(match&&continuous(id,poolsById))))return r.writeHead(404).end()
  source=id==='demo'?{own:true,url:demo}:config[id]
+ if(match&&id!=='demo'){
+  const mode=path.split('/')[1]
+  const manifest=await relay(id,mode,source,poolsById)
+  if(manifest){r.setHeader('Content-Type',types.m3u8);return r.end(manifest)}
+  if(mode==='sub'||!source)return r.writeHead(404).end()
+ }
  const root=playlist(id),url=item?.url||root
  const scoped=item?.edge?{...source,edge:item.edge}:source
  if((item&&item.source!==config[id]?.url)||!permitted(scoped,url))return r.writeHead(404).end()

@@ -4,7 +4,7 @@ set -eu
 id=${1:?Usage: ./ingest.sh channel-id input}
 input=${2:?Expected a readable file or input URL}
 case "$id" in
- cctv[1-9]|cctv1[0-7]|jade|pearl|rthk31|macau|info|gdsports|gdtv|sztv|phoenix|phoenixnews|rthk32|tdmsports|tdmshow|tdmsat|hunan|zhejiang|jiangsu|beijing|dragon) ;;
+ cctv[1-9]|cctv1[0-7]|jade|pearl|rthk31|macau|info|gdsports|gdtv|sztv|phoenix|phoenixnews|rthk32|tdmsports|tdmshow|tdmsat|hunan|zhejiang|jiangsu|beijing|dragon|gdnews|gdzj|gdmovie|gdkids|gdshow|gdedu|gztv|sichuan|bbcnews|dwenglish|euronews|nhkworld|trtworld|cgtn) ;;
  *) echo '未知频道编号' >&2; exit 1 ;;
 esac
 dir="$(dirname "$0")/feeds/$id"

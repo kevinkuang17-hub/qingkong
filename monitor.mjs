@@ -15,6 +15,7 @@ export function trackProgress(result,previous,now=Date.now()){
  if(now-mark.since>=mark.window)return {ok:false,reason:'直播清单停止更新',[progress]:mark}
  return result
 }
+export const poolsById=new Map()
 export const config=Object.create(null)
 const valid=s=>s&&Date.parse(s.until)>Date.now()
 const details={},subCache=new Map(),checks=new Map(),urgent=new Set()
@@ -136,6 +137,9 @@ async function probe(id,lines,keep){
  const old=config[id],before=details[id]||{}
  if(old&&!lines.some(s=>valid(s)&&s.key===old.key))delete config[id]
  const active=lines.filter(valid)
+ const previous=poolsById.get(id)?.ready||[]
+ const pool={allowed:active,ready:previous.filter(x=>active.some(a=>fingerprint(a)===fingerprint(x)))}
+ poolsById.set(id,pool)
  const force=urgent.delete(id)
  const checked=[]
  if(active.length&&!old&&!before.count)details[id]={state:'checking',count:active.length}
@@ -161,6 +165,7 @@ async function probe(id,lines,keep){
    checks.set(id+fingerprint(s),x.result)
   }
  }
+ pool.ready=checked.filter(x=>x.result.ok&&valid(x.source)).map(x=>({...x.source,entry:x.result[verified]}))
  const best=stableChoice(checked,old,force)
  const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
@@ -181,6 +186,7 @@ async function probe(id,lines,keep){
   }else delete config[id]
  }else delete config[id]
  if(best&&old&&fingerprint(best.source)!==fingerprint(old)){row.state='fallback';row.reason='已自动切换可用线路'}
+ row.healthy=pool.ready.length
  if(checked.length>1)row.lines=checked.map(({result},i)=>'线路 '+(i+1)+' '+(result.ok?'可达':result.reason))
  if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
  details[id]=row

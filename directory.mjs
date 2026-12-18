@@ -1,10 +1,24 @@
 import fs from 'node:fs'
-export const groups=['CCTV 央视','香港','澳门','广东','卫视']
+export const groups=['CCTV 央视','香港','澳门','广东','卫视','国际英语']
 const cctv='综合 财经 综艺 中文国际 体育 电影 国防军事 电视剧 纪录 科教 戏曲 社会与法 新闻 少儿 音乐 奥林匹克 农业农村'.split(' ')
 const numbers='一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七'.split(' ')
 export const channels=cctv.map((n,i)=>['cctv'+(i+1),'CCTV-'+(i+1),n,0,'央视'+numbers[i]+'套 央视'+(i+1)+'套'])
 channels.push(['jade','TVB','翡翠台',1],['pearl','TVB','明珠台',1],['rthk31','RTHK 31','港台电视31',1,'香港電台電視31'],['macau','TDM','澳视澳门',2],['info','TDM','澳门资讯',2],['gdsports','GDTV','广东体育',3,'广东体育频道 广东体育台 廣東體育頻道 廣東體育台 GDTV体育 GD Sports'])
 export const extra=[
+ ['gdnews', '广东新闻', 3, 'GuangdongNewsChannel.cn'],
+ ['gdzj', '广东珠江', 3, 'GuangdongPearlRiverChannel.cn'],
+ ['gdmovie', '广东影视', 3, 'GuangdongDramaMovieChannel.cn'],
+ ['gdkids', '广东少儿', 3, 'GuangdongChildrensChannel.cn'],
+ ['gdshow', '广东综艺', 3, 'GuangdongVarietyChannel.cn'],
+ ['gdedu', '广东经济科教', 3, 'GuangdongEconomyScienceandEducationChannel.cn'],
+ ['gztv', '广州综合', 3, 'GuangzhouTV.cn'],
+ ['sichuan', '四川卫视', 4, 'SichuanSatelliteTV.cn'],
+ ['bbcnews', 'BBC 新闻', 5, 'BBCNews.uk'],
+ ['dwenglish', '德国之声英语', 5, 'DW.de'],
+ ['euronews', '欧洲新闻英语', 5, 'EuronewsEnglish.fr'],
+ ['nhkworld', 'NHK 环球', 5, 'NHKWorldJapan.jp'],
+ ['trtworld', 'TRT 环球', 5, 'TRTWorld.tr'],
+ ['cgtn', '中国国际电视台英语', 5, 'CGTN.cn'],
  ['gdtv', '广东卫视', 3, 'GuangdongSatelliteTV.cn'],
  ['sztv', '深圳卫视', 3, 'ShenzhenSatelliteTV.cn'],
  ['phoenix', '凤凰中文台', 1, 'PhoenixChineseChannel.hk'],
