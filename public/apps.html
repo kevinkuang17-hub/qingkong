@@ -1,8 +1,30 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>晴空电视 · 客户端</title>
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>晴空电视 · 客户端下载</title>
 <style>
-*{box-sizing:border-box}body{color:#edf4ff;background:#0b1018;font:16px/1.6 system-ui;max-width:830px;padding:5vw 24px;margin:auto}a{color:#b2f57c}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:16px}section{border:1px solid #2d4056;border-radius:18px;background:#121c29;padding:22px;text-align:center}p{color:#b4c5d7}svg{max-width:100%;height:auto;border-radius:8px}section a{display:block;padding:10px 16px;background:#b2f57c;color:#102215;text-decoration:none;font-weight:bold;border-radius:12px}small{overflow-wrap:anywhere;display:block;margin-top:16px;color:#acc1d8}
-</style>
-<a href="/">‹ 返回晴空电视</a><h1>手机看直播</h1><p>用系统相机扫码，或在手机上直接点击下载。</p>
-<main><section id="android"><h2>Android</h2><p>正在检查安装包…</p></section><section id="ios"><h2>iPhone · iPad</h2><p>正在检查发布状态…</p></section></main>
-<script src="/qr.js"></script><script src="/apps.js"></script></html>
+*{box-sizing:border-box}body{--green:#aff26b;--muted:#a8b5c8;margin:0;background:#090e16;color:#f4f7fd;font:15px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}a{color:inherit;text-decoration:none}header,main{max-width:1120px;margin:auto;padding:0 4%}header,header a,.title,.platform,.cta,footer{display:flex;align-items:center}header{height:78px;justify-content:space-between}header a{gap:11px;font-weight:750;font-size:21px}header b{display:grid;place-items:center;background:var(--green);color:#101b17;width:36px;height:31px;border-radius:10px;font-size:16px}header a+a{font-size:14px;color:#c6d0df;font-weight:500}header a:hover,summary:hover,details a{color:var(--green)}
+.hero{position:relative;border-radius:24px;overflow:hidden;padding:42px;background:linear-gradient(90deg,#152338 2%,#122034ed 27%,#10192828 82%),linear-gradient(0deg,#0a112260,transparent),url(/wall.jpg) center 53%/cover;border:1px solid #253249}
+.hero small{color:var(--green);font-size:12px;letter-spacing:3px;font-weight:700}h1{font-size:clamp(30px,4.5vw,46px);line-height:1.22;margin:12px 0;font-weight:800}p{margin:0;color:var(--muted)}.hero p{color:#e2e9f5}.cards{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0 30px}section{background:#121b29;border:1px solid #253349;border-radius:20px;padding:26px;min-width:0}.title{gap:12px}.title svg{width:28px;height:28px;fill:currentColor}.title span{margin-left:auto;font-size:12px;background:#233045;padding:4px 10px;border-radius:30px;color:#c2d0e5;white-space:nowrap}.title span.on{background:#213929;color:#b5f387}h2,h3{font-size:21px;margin:0;letter-spacing:-.4px}.platform{gap:22px;margin-top:24px}.qr{background:white;border-radius:12px;width:132px;flex:none;overflow:hidden;aspect-ratio:1}.qr svg{display:block;width:100%;height:auto}.qr:empty{display:none}.action{flex:1;min-width:0}.action strong{font-size:15px}.action p{font-size:13px;margin:5px 0 14px;min-height:40px}.cta{justify-content:center;gap:9px;background:var(--green);color:#12200c;font-weight:750;height:42px;border-radius:10px;font-size:14px}.cta:hover{filter:brightness(1.09)}.cta[hidden]{display:none}.cta:before{content:"↓";font-size:19px}.cta.external:before{content:"↗"}h3{margin:0 0 8px;font-size:18px}details{border-bottom:1px solid #233044;font-size:14px}summary{cursor:pointer;padding:17px 0;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:"+";float:right;color:var(--muted)}details[open] summary:after{content:"−"}details p{padding:0 22px 16px 0;line-height:1.85}code{display:block;overflow-wrap:anywhere;font-size:12px;margin-top:6px}footer{color:#8798ae;font-size:13px;padding:24px 0 40px;justify-content:space-between}
+@media(max-width:960px){section{padding:18px}.platform{gap:14px}.qr{width:112px}h2{font-size:19px}.title{gap:8px}.hero{padding:32px}}
+@media(max-width:790px){.cards{grid-template-columns:1fr;gap:12px;margin:14px 0 25px}.platform{margin-top:16px;gap:20px}.hero{padding:25px 20px;border-radius:18px;background-position:60% center}.hero p{font-size:13px;max-width:215px}header{height:65px}header a{font-size:18px}.action p{min-height:0}.qr{width:clamp(98px,29vw,132px)}.title span{font-size:11px}section{border-radius:16px}.action strong{font-size:14px}.cta{height:45px}body.apple #ios{order:-1}}
+@media(max-width:370px){section{padding:14px}.title{gap:6px}.platform{gap:12px}.title svg{width:22px}h2{font-size:17px}.cta{font-size:13px}.title span{padding:4px 7px}}
+</style></head><body>
+<header><a href="/"><b>▶</b>晴空电视</a><a href="/">‹　返回直播大厅</a></header>
+<main>
+<div class="hero"><small>晴空电视 · 移动客户端</small><h1>随时随地，打开直播</h1><p>扫码获取对应版本，手机访问可直接点击下方按钮。</p></div>
+<div class="cards">
+<section id="android">
+<div class="title"><svg viewBox="0 0 32 32" aria-hidden="true" style="color:#aff26b"><path d="M2 24a14 14 0 0 1 7-12L6 7a1 1 0 0 1 1.8-1l3.1 5a15 15 0 0 1 10.2 0l3.1-5A1 1 0 0 1 26 7l-3 5a14 14 0 0 1 7 12Z"/><g fill="#121b29"><circle cx="10" cy="18" r="1.6"/><circle cx="22" cy="18" r="1.6"/></g></svg><h2>Android</h2><span>检测中</span></div>
+<div class="platform"><div class="qr" role="img" aria-label="安卓安装包二维码"></div><div class="action"><strong>Android 8.0 及以上</strong><p>正在获取安装包…</p><a hidden class="cta"></a></div></div>
+</section>
+<section id="ios">
+<div class="title"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M21 2c0 3-2 7-6 7 0-4 3-7 6-7M26 11c-6 4-4 10 1 12-2 5-5 9-8 7-3-1-4-1-7 0-3 2-8-6-8-12 0-7 5-10 9-8 3 1 4 0 6-1 3-1 6 0 7 2"/></svg><h2>iPhone · iPad</h2><span>检测中</span></div>
+<div class="platform"><div class="qr" role="img" aria-label="苹果客户端获取二维码"></div><div class="action"><strong>iOS / iPadOS 16 及以上</strong><p>正在检查发布状态…</p><a hidden class="cta"></a></div></div>
+</section>
+</div>
+<h3>安装帮助</h3>
+<details id="apple-help"><summary>如何在 iPhone 或 iPad 上运行？</summary><p id="instructions">解压后得到 Qingkong.swiftpm 原生工程。<br>iPhone 需要 Mac。用 Xcode 打开工程，在签名设置中选择自己的 Apple 账号和个人团队，设置唯一的 Bundle ID，连接手机，开启开发者模式并点击运行。个人签名通常 7 天后需要重新安装。<br>iPad 可以在“文件”中解压后，用 <a href="https://apps.apple.com/app/id908519492">Swift Playgrounds</a> 打开工程并点击运行。工程压缩包无法在 iPhone 上直接安装。</p></details>
+<details><summary>安卓如何安装和校验 APK？</summary><p>下载后打开安装包，按系统提示允许本次安装。若在微信中无法下载，请使用系统浏览器打开本页。<code id="checksum"></code></p></details>
+<footer>晴空电视<a href="/">进入直播大厅 →</a></footer>
+</main><script src="/qr.js"></script><script src="/apps.js?v=4"></script></body></html>

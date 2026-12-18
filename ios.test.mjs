@@ -1,0 +1,17 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {appleLink,appleProject} from './ios.mjs'
+test('Apple package only includes fixed native resources and the configured HTTPS origin',()=>{
+ const pkg=appleProject('https://tv.example')
+ assert.equal(pkg.readUInt32LE(0),0x04034b50)
+ assert.equal(pkg.readUInt16LE(pkg.length-12),5)
+ assert.ok(pkg.includes('Qingkong.swiftpm/TV.swift'))
+ assert.ok(pkg.includes('https://tv.example'))
+ assert.ok(pkg.includes('import AVKit'))
+ assert.ok(!pkg.includes('https://localhost'))
+ for(const base of ['','http://tv.example','https://tv.example/secret','https://user@tv.example','https://tv.example"'])assert.equal(appleProject(base),null)
+})
+test('only official invitation and App Store links can replace the native project',()=>{
+ for(const link of ['https://testflight.apple.com/join/a12B','https://apps.apple.com/cn/app/id123456789'])assert.equal(appleLink(link),link)
+ for(const link of ['https://testflight.apple.com.evil.example/join/a12B','https://apps.apple.com/app/id1234567?redirect=bad','javascript:alert(1)'])assert.equal(appleLink(link),null)
+})

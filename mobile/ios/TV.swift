@@ -12,7 +12,14 @@ struct Viewer: Decodable { let name: String }
 
 @MainActor final class Television: ObservableObject {
     let player = AVPlayer()
-    let base = URL(string: "https://" + (Bundle.main.object(forInfoDictionaryKey: "TVDomain") as? String ?? "localhost"))!
+    static let bundled: URL = {
+        let domain = Bundle.main.object(forInfoDictionaryKey: "TVDomain") as? String ?? ""
+        return URL(string: domain.isEmpty ? "https://localhost" : "https://" + domain)!
+    }()
+    var base: URL {
+        if Self.bundled.host != "localhost" { return Self.bundled }
+        return URL(string: UserDefaults.standard.string(forKey: "viewerSite") ?? "") ?? Self.bundled
+    }
     @Published var channels: [Channel] = []
     @Published var user = ""
     @Published var now: Channel?
@@ -24,6 +31,7 @@ struct Viewer: Decodable { let name: String }
     }
     @Published var message = "正在同步频道…"
     private var retry: Task<Void,Never>?
+    private var stall: Task<Void,Never>?
     private var attempts = 0
     private var observer: AnyCancellable?
     private var revision = 0
@@ -65,6 +73,8 @@ struct Viewer: Decodable { let name: String }
         } catch { message = "操作失败，请检查账号或网络"; return false }
     }
     func stop() {
+        stall?.cancel()
+        stall = nil
         retry?.cancel()
         retry = nil
         observer = nil
@@ -80,14 +90,34 @@ struct Viewer: Decodable { let name: String }
         let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
         let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies])
         let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 15
         observer = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] state in
             guard let self, let item, self.player.currentItem === item else { return }
             if state == .failed { self.reconnect() }
-            if state == .readyToPlay { self.message = channel.name + " · 直播中"; Task { await self.refresh() } }
+            if state == .readyToPlay { Task { await self.refresh() } }
         }
         player.replaceCurrentItem(with: item)
         setHeight(preferred)
         player.play()
+    }
+    func playbackChanged(_ state: AVPlayer.TimeControlStatus) {
+        stall?.cancel()
+        guard let item = player.currentItem, let channel = now else { return }
+        if state == .playing {
+            attempts = 0
+            retry?.cancel()
+            retry = nil
+            message = channel.name + " · 直播中"
+        } else if state == .waitingToPlayAtSpecifiedRate {
+            message = "正在缓冲 " + channel.name
+            stall = Task { [weak self, weak item] in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled, let self, let item,
+                      self.player.currentItem === item,
+                      self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                self.reconnect()
+            }
+        }
     }
     func reconnect() {
         guard let channel = now, retry == nil else { return }
@@ -103,33 +133,117 @@ struct Viewer: Decodable { let name: String }
 }
 
 @main struct QingkongApp: App {
-    var body: some Scene { WindowGroup { TVScreen().preferredColorScheme(.dark) } }
+    var body: some Scene { WindowGroup { LaunchScreen().preferredColorScheme(.dark) } }
+}
+
+@MainActor struct LaunchScreen: View {
+    @AppStorage("viewerSite") private var site = ""
+    @State private var host = ""
+    private var origin: String? {
+        let input = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let value = input.hasPrefix("https://") ? input : "https://" + input
+        guard let url = URL(string: value), let domain = url.host, domain.contains("."),
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/" else { return nil }
+        return "https://" + domain + (url.port.map { ":" + String($0) } ?? "")
+    }
+    var body: some View {
+        if Television.bundled.host == "localhost" && site.isEmpty {
+            NavigationStack {
+                Form {
+                    Section("输入你信任的晴空电视站点域名") {
+                        TextField("tv.example.com", text: $host).keyboardType(.URL)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("连接站点") { if let value = origin { site = value } }
+                            .disabled(origin == nil)
+                    }
+                }.navigationTitle("晴空电视")
+            }
+        } else { TVScreen() }
+    }
 }
 struct TVScreen: View {
     @StateObject private var tv = Television()
+    @AppStorage("viewerSite") private var site = ""
     @State private var query = "", name = "", password = ""
     @State private var login = false, busy = false
     @Environment(\.scenePhase) var phase
     let accent = Color(red:0.70, green:0.96, blue:0.49)
+    @State private var selected = "全部"
+    @Environment(\.verticalSizeClass) private var vertical
+    private var groups: [String] {
+        ["全部"] + Array(Set(tv.channels.map { $0.group })).sorted()
+    }
+    private var filtered: [Channel] {
+        tv.channels.filter { channel in
+            if !query.isEmpty {
+                return (channel.name + channel.group + channel.id).localizedCaseInsensitiveContains(query)
+            }
+            return selected == "全部" || selected == channel.group
+        }
+    }
+    private var guide: some View {
+        ScrollView {
+            TextField("搜索频道或地区", text: $query)
+                .textFieldStyle(.roundedBorder).padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(groups, id: \.self) { group in
+                        Button(group) { selected = group; query = "" }
+                            .font(.subheadline.bold())
+                            .foregroundColor(selected == group ? Color.black : Color.white)
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(selected == group ? accent : Color.white.opacity(0.08), in: Capsule())
+                    }
+                }.padding(.horizontal)
+            }
+            if filtered.isEmpty {
+                Text(query.isEmpty ? "暂无可播频道，下拉刷新" : "没有找到相关频道")
+                    .foregroundColor(.secondary).padding()
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 10)], spacing: 10) {
+                ForEach(filtered) { channel in
+                    let active = tv.now?.id == channel.id
+                    Button { tv.play(channel) } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(channel.name).font(.headline).foregroundColor(.white)
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                            HStack {
+                                Text(channel.group).font(.caption).foregroundColor(.secondary)
+                                Spacer()
+                                Image(systemName: active ? "waveform" : "play.circle.fill")
+                            }
+                        }.padding(14).background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(active ? accent : .clear))
+                    }
+                }
+            }.padding(.horizontal)
+        }.refreshable { await tv.refresh() }
+        .onChange(of: groups) { updated in if !updated.contains(selected) { selected = "全部" } }
+    }
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
-                VideoPlayer(player:tv.player).aspectRatio(16/9, contentMode:.fit)
-                Text(tv.message).font(.subheadline).foregroundColor(accent)
-                TextField("搜索频道或地区", text:$query).textFieldStyle(.roundedBorder).padding(.horizontal)
-                List(tv.channels.filter { query.isEmpty || ($0.name+$0.group+$0.id).localizedCaseInsensitiveContains(query) }) { channel in
-                    Button { tv.play(channel) } label: {
-                        HStack {
-                            Image(systemName:tv.now?.id == channel.id ? "waveform" : "play.circle")
-                            Text(channel.name).foregroundColor(.white)
-                            Spacer()
-                            Text(channel.group).font(.caption).foregroundColor(.secondary)
-                        }.padding(.vertical,5)
+            VStack(spacing: 12) {
+                if tv.now != nil {
+                    VideoPlayer(player:tv.player).aspectRatio(16/9, contentMode:.fit)
+                        .frame(maxHeight: vertical == .compact ? .infinity : 360)
+                }
+                HStack {
+                    Text(tv.message).font(.subheadline).foregroundColor(accent)
+                    Spacer()
+                    if tv.now != nil {
+                        Button("收起") { tv.stop(); tv.message = "选择频道开始观看" }
+                    } else {
+                        Text(String(tv.channels.count) + " 个频道").font(.caption).foregroundColor(.secondary)
                     }
-                }.refreshable { await tv.refresh() }
+                }.padding(.horizontal)
+                if vertical != .compact || tv.now == nil { guide }
             }
             .navigationTitle("晴空电视").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if Television.bundled.host == "localhost" && tv.user.isEmpty {
+                    Button("站点") { tv.stop(); site = "" }
+                }
                 if tv.heights.count > 1 {
                     Menu(tv.preferred == 0 ? "画质 · 自动" : String(tv.preferred) + "p") {
                         Button("自动") { tv.setHeight(0) }
@@ -168,6 +282,9 @@ struct TVScreen: View {
                 await tv.refresh()
                 try? await Task.sleep(nanoseconds:30_000_000_000)
             }
+        }
+        .onReceive(tv.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) { state in
+            tv.playbackChanged(state)
         }
         .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemFailedToPlayToEndTime)) { note in
             if let item = note.object as? AVPlayerItem, item === tv.player.currentItem { tv.reconnect() }

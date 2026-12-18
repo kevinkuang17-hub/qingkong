@@ -54,3 +54,12 @@ printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/test
 进入 /admin 的「自动匹配频道」，核对新增来源与分发地址，只批准拥有转播权限的可信来源。动态公网节点由管理员按协议、端口和央视路径选择开启。地区限制、权限不足和供应商停播不能通过重试解决。
 
 扫码页使用 qrcode-generator 1.4.4，© 2009 Kazuhiko Arase，MIT 许可。二维码在浏览器本地生成。
+
+### 个人真机和 iPad 体验
+
+已配置 HTTPS 域名的服务器会自动生成 /apps/ios.zip。解压后得到 Qingkong.swiftpm，其中只有 Swift 源码、工程定义及图标，使用本站公开地址，不包含观看账号和私密配置。
+
+- iPad 在“文件”中解压后用 Swift Playgrounds 打开工程，点击运行。
+- iPhone 连接到装有 Xcode 的 Mac，打开工程，在签名设置选择自己的 Apple 账号与 Personal Team，改成唯一 Bundle ID，选中真机并运行。按提示开启开发者模式。个人签名一般 7 天后需重新部署。
+- 如需自行签名的 IPA，在安装 Xcode 和 XcodeGen 的 Mac 上执行 `bash mobile/ios/unsigned.sh`。产物位于 mobile/ios/build/Qingkong-unsigned.ipa，需要另外签名。没有指定 TV_DOMAIN 时首次启动输入本站域名。
+- 获得正式发布链接后，可把 TestFlight 公开邀请或 App Store 产品链接写入 private/testflight.txt，刷新下载页即生效。未签名版无法在 iPhone 扫码直接安装。
