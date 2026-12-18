@@ -1,5 +1,6 @@
 """One local CPU worker. Accept media bytes only, never fetch a source URL."""
-import io, json, os, threading
+import io, json, os, threading, re, subprocess
+from difflib import SequenceMatcher
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import av
 import numpy as np
@@ -14,7 +15,80 @@ tokenizer = sentencepiece.SentencePieceProcessor(model_file=pair + "sentencepiec
 translator = ctranslate2.Translator(pair + "model", device="cpu", compute_type="int8", intra_threads=2)
 slots = threading.BoundedSemaphore(1)
 
-def translate(raw):
+def chinese(text):
+    tokens = tokenizer.encode(text.strip(), out_type=str)
+    words = translator.translate_batch([tokens], beam_size=2, max_decoding_length=125)[0].hypotheses[0]
+    return "".join(words).replace("▁", " ").strip()
+
+
+def read_strip(frame):
+    # DW English's dark lower third, excluding the static DW NEWS logo.
+    if frame.width > 4096 or frame.height > 2160 or frame.height < 360:
+        return ""
+    gray = frame.to_ndarray(format="gray")
+    h, w = gray.shape
+    strip = gray[round(.910*h):round(.965*h), round(.176*w):round(.937*w)]
+    if np.mean(strip < 100) < .52 or np.mean(strip > 145) < .025:
+        return ""
+    enlarged = av.VideoFrame.from_ndarray(np.ascontiguousarray(strip), format="gray")
+    pixels = enlarged.reformat(width=2000, height=82, format="gray").to_ndarray()
+    image = b"P5\n2000 82\n255\n" + (255 - pixels).tobytes()
+    raw = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7"],
+                         input=image, env={**os.environ,"OMP_THREAD_LIMIT":"1"}, timeout=1.5, capture_output=True, check=True).stdout
+    text = " ".join(raw.decode("utf8", "ignore").split())
+    if len(text) > 180 or len(re.findall(r"[a-zA-Z]{3,}", text)) < 4:
+        return ""
+    return text
+
+
+def news_strip(raw):
+    # Two samples avoid translating the two cut-off words at the crop edges.
+    lines = []
+    with av.open(io.BytesIO(raw), format="mpegts", options={"protocol_whitelist": "pipe"}) as video:
+        if not video.streams.video:
+            return ""
+        stream = video.streams.video[0]
+        stream.thread_count = 1
+        stream.codec_context.skip_frame = "NONREF"
+        for i, frame in enumerate(video.decode(video=0)):
+            if i == 0:
+                first = frame.time
+            if i == 0 or (frame.time is not None and first is not None and frame.time-first >= 3.5):
+                lines.append(read_strip(frame))
+            if len(lines) >= 2 or i >= 110:
+                break
+    lines = [line for line in lines if line]
+    if not lines:
+        return ""
+    words = lines[0].split()
+    if len(lines) == 2:
+        other = lines[1].split()
+        # Join only when a long run of words agrees at the moving boundary.
+        match = SequenceMatcher(None, words, other, autojunk=False).find_longest_match()
+        if match.size >= 4 and match.b <= 1 and match.a+match.size >= len(words)-2:
+            words = words[:match.a+match.size] + other[match.b+match.size:]
+    text = " ".join(words[1:-1]).strip(" .,|•-")
+    if len(text) < 18:
+        return ""
+    return " · ".join(chinese(item) for item in re.split(r" [•·|\-] ", text) if len(item) >= 12)
+
+
+def translate(raw, ticker=False):
+    result = {}
+    try:
+        result = speech(raw)
+    except Exception:
+        if not ticker:
+            raise
+    if ticker:
+        try:
+            result["ticker"] = news_strip(raw)
+        except Exception:
+            result["ocrError"] = True
+    return result
+
+
+def speech(raw):
     audio, pts = [], None
     with av.open(io.BytesIO(raw), format="mpegts", options={"protocol_whitelist": "pipe"}) as container:
         converter = av.AudioResampler(format="flt", layout="mono", rate=16000)
@@ -30,14 +104,12 @@ def translate(raw):
     if not audio or pts is None:
         return {}
     segments, _ = whisper.transcribe(np.concatenate(audio), language="en", beam_size=1,
-        condition_on_previous_text=False, temperature=0, word_timestamps=False)
+        condition_on_previous_text=False, temperature=0, word_timestamps=False, no_repeat_ngram_size=5, max_new_tokens=100)
     cues = []
     for segment in segments:
         if not segment.text.strip() or segment.no_speech_prob > 0.65:
             continue
-        tokens = tokenizer.encode(segment.text.strip(), out_type=str)
-        words = translator.translate_batch([tokens], beam_size=2, max_decoding_length=125)[0].hypotheses[0]
-        zh = "".join(words).replace("▁", " ").strip()
+        zh = chinese(segment.text)
         if zh:
             cues.append([segment.start, segment.end, zh])
     return {"pts": pts % (1 << 33), "cues": cues}
@@ -55,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(503)
         try:
             self.connection.settimeout(10)
-            result = json.dumps(translate(self.rfile.read(size))).encode()
+            result = json.dumps(translate(self.rfile.read(size), self.headers.get("X-TV-Channel") == "dwenglish")).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

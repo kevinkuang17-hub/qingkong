@@ -10,7 +10,7 @@ import {baseURL,directory,m3u,groups,channels} from './directory.mjs'
 import {feedPath} from './feeds.mjs'
 import {request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
-import {relay,continuous,bufferPart,reserve} from './relay.mjs'
+import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
 import {config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
 let apkTime,apkHash
 import {appleProject,appleLink,webClip} from './ios.mjs'
@@ -124,7 +124,7 @@ http.createServer(async(q,r)=>{
   r.setHeader('content-type','application/json; charset=utf-8')
   return r.end(JSON.stringify({total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...c,continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(snapshot))}
+ if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...c,captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(accessible)))

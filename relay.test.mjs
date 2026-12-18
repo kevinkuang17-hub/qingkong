@@ -236,3 +236,14 @@ test('fresh probe skips a playlist roundtrip, stale or expired URLs refresh with
   w.clear()
  }
 })
+
+test('DW ticker and speech share a timeline, wrap long captions and escape OCR text',()=>{
+ const text=vtt({pts:12345,cues:[[1,6,'语音字幕']],ticker:'<标题>\n'+ '这是中文新闻'.repeat(12)},8)
+ assert.match(text,/MPEGTS:12345/)
+ assert.match(text,/line:73%\n新闻条/)
+ assert.match(text,/line:54%\n语音字幕/)
+ assert.doesNotMatch(text,/<标题>/)
+ assert.ok(text.match(/line:73%/g).length>=2)
+ assert.ok(text.split('\n').filter(x=>x.includes('这是')).every(x=>x.length<=28))
+ assert.match(vtt({pts:0,cues:[],ticker:'底部新闻'},4),/新闻条 · 底部新闻/)
+})

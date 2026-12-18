@@ -45,7 +45,11 @@
 docker compose --profile captions ps
 ```
 
-重新打开英语频道，支持 HLS 字幕轨的播放器默认选择「简体中文 · 自动翻译」。在网页视频控件的字幕菜单中可关闭。自动字幕同样占用上述缓存窗口，暂不覆盖回退原代理的格式。字幕按视频分片生成，音频仅发往 Compose 内网服务，直播不会等待推理。字幕可能延迟、错译或漏句；繁忙时跳过部分字幕。设备对 HLS 字幕的支持可能不同。首次启用请先测一个频道。关闭服务时执行 `rm -f private/captions.enabled && docker compose --profile captions stop captions`。
+升级时也需要执行 `./enable-captions.sh` 重建字幕服务，再执行 `docker compose restart app`。启用脚本会复用已经通过校验的下载文件。重新打开英语频道，播放器默认开启简体中文 WebVTT 字幕。点击「中文 · 开」可关闭，网页会保存偏好。
+
+国际英语分组支持英语语音识别和翻译。DW English 额外使用 Tesseract 在每个可缓存的 TS 分片中抽取最多两帧，识别 DW NEWS 底部英文滚动条，将译文显示在原新闻条上方。语音字幕和新闻条分别显示。视频分片只发往 Compose 内网的字幕容器，不使用外部识别服务。原画中的英文不会被抹去。频道改版、画面过暗、文本滚出、语音含糊或机器负载过高都可能导致漏译、错译或延迟。
+
+访问 `/api/status`，英语频道的 captions 值中 off 表示未启用，waiting 表示等待字幕，speech 表示有语音译文，ticker 表示识别到新闻条译文，silent 表示当前没有译文，busy 表示队列繁忙，ocrError 表示画面识别异常，error 表示服务请求失败。只支持进入缓存的音视频合一 TS 线路，回退原代理时可能没有字幕。播放中可用 `curl -fsS https://你的域名/live/dwenglish.m3u8 | grep SUBTITLES` 检查字幕轨是否发布。若未出现，请检查 `docker compose --profile captions logs --tail=50 captions`。关闭时执行 `rm -f private/captions.enabled && docker compose --profile captions stop captions`。
 
 模型为 Systran/faster-whisper-tiny.en 与 Argos translate-en_zh 1.9（原 OPUS-MT 模型 CC BY 4.0，Jörg Tiedemann、Santhosh Thottingal，2020）。下载后校验 SHA-256。未向仓库上传模型或节目内容。
 

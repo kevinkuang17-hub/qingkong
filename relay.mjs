@@ -1,4 +1,4 @@
-import {synchronized,startup} from './media.mjs'
+import {synchronized,startup,videoPTS} from './media.mjs'
 import {variants,corresponding,ladder,master,rendition,release} from './quality.mjs'
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
@@ -11,25 +11,63 @@ const MB=1024*1024
 let translating=Promise.resolve(),queued=0
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 function stamp(seconds){return new Date(seconds*1000).toISOString().slice(11,23)}
+const cleanCue=text=>String(text).replace(/[<>\r\n]/g,' ').trim()
+function cuePages(text,limit=26){
+ const lines=[]
+ let line='',units=0
+ for(const word of text.match(/[A-Za-z0-9@._-]{1,22}|./gu)||[]){
+  const width=/^[\x00-\x7f]+$/.test(word)?word.length*0.62:1
+  if(units+width>limit){lines.push(line.trim());line='';units=0}
+  line+=word;units+=width
+ }
+ if(line.trim())lines.push(line.trim())
+ const pages=[]
+ while(lines.length)pages.push(lines.splice(0,2).join('\n'))
+ return pages
+}
 export function vtt(data,duration){
  let out='WEBVTT\n'
  if(!Number.isInteger(data?.pts)||!Array.isArray(data.cues))return out+'\n'
  out+='X-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:'+data.pts+'\n\n'
- for(const [a,b,text] of data.cues){
-  if(a>=0&&b>a&&a<duration)out+=stamp(a)+' --> '+stamp(Math.min(b,duration))+'\n'+String(text).replace(/[<>\r\n]/g,' ')+'\n\n'
+ const ticker=cleanCue(data.ticker||''),cues=[]
+ function add(a,b,text,position){
+  if(!(a>=0&&b>a&&a<duration))return
+  const pages=cuePages(text,position===' line:73%'?21:26)
+  const step=(Math.min(b,duration)-a)/pages.length
+  pages.forEach((page,i)=>{
+   if(position===' line:73%')page='新闻条 · '+page.replace(/^[·\s]+/,'')
+   cues.push({start:a+i*step,end:a+(i+1)*step,page,position})
+  })
+ }
+ if(ticker)add(0,duration,ticker,' line:73%')
+ for(const [a,b,text] of data.cues)add(a,b,cleanCue(text),ticker?' line:54%':'')
+ for(const c of cues.sort((a,b)=>a.start-b.start)){
+  out+=stamp(c.start)+' --> '+stamp(c.end)+c.position+'\n'+c.page+'\n\n'
  }
  return out
 }
+const translationState=new Map()
+export function captionStatus(id){
+ if(!english.has(id))return
+ if(!fs.existsSync('private/captions.enabled'))return 'off'
+ const state=translationState.get(id)
+ return state&&Date.now()-state.at<45000?state.value:'waiting'
+}
 function caption(part){
- if(queued>=6)return Promise.resolve('WEBVTT\n\n')
+ const state=value=>translationState.set(part.id,{at:Date.now(),value})
+ if(queued>=8){state('busy');return Promise.resolve('WEBVTT\n\n')}
  queued++
  const task=translating.then(async()=>{
   if(!parts.has(part.key))return 'WEBVTT\n\n'
   const url=process.env.TV_CAPTION_URL||'http://captions:8765/translate'
-  const res=await fetch(url,{method:'POST',body:part.data,redirect:'error',signal:AbortSignal.timeout(12000)})
+  const res=await fetch(url,{method:'POST',headers:{'X-TV-Channel':part.id},body:part.data,redirect:'error',signal:AbortSignal.timeout(12000)})
   if(!res.ok)throw Error()
-  return vtt(await res.json(),part.duration)
- }).catch(()=>'WEBVTT\n\n').finally(()=>queued--)
+  const data=await res.json()
+  data.pts??=videoPTS(part.data)
+  data.cues??=[]
+  state(data.ocrError?'ocrError':data.ticker?'ticker':data.cues.length?'speech':'silent')
+  return vtt(data,part.duration)
+ }).catch(()=>{state('error');return 'WEBVTT\n\n'}).finally(()=>queued--)
  translating=task
  return task
 }
@@ -494,7 +532,9 @@ export async function bufferPart(path,pools,allow,r){
   r.setHeader('Content-Type','video/mp2t')
   return r.end(data)
  }
- const text=await Promise.race([part.sub,wait(7000).then(()=>'WEBVTT\n\n')])
+ if(!part.sub)return r.writeHead(404).end()
+ const text=await Promise.race([part.sub,wait(8500).then(()=>'WEBVTT\n\n')])
+ if(!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
  r.setHeader('Content-Type','text/vtt; charset=utf-8')
  r.end(text||'WEBVTT\n\n')
 }
