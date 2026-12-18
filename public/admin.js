@@ -3,7 +3,12 @@ const names=new Map(channels.map(([id,b,n])=>[id,b+' '+n]))
 names.set('subscription','远程订阅 · 多频道')
 for(const [id,name] of names)el('channel').add(new Option(name,id))
 let secret='',editing='',timer,loading=false
-const message=text=>el('message').textContent=text
+let hideMessage
+function message(text){
+ clearTimeout(hideMessage)
+ el('message').textContent=text
+ if(text)hideMessage=setTimeout(()=>el('message').textContent='',5500)
+}
 function reset(){
  editing=''
  el('edit').reset()
@@ -21,7 +26,8 @@ function form(row){
   const date=new Date(row.until)
   el('until').value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16)
  }
- el('edit').scrollIntoView()
+ navigate('lines')
+ el('edit').scrollIntoView({block:'center'})
 }
 function card(parent,title,desc,actions={}){
  const node=document.createElement('article')
@@ -36,14 +42,129 @@ function card(parent,title,desc,actions={}){
   node.append(btn)
  }
  el(parent).append(node)
+ return node
 }
-let grouped=new Map(),current='',dirty=false,gapsOnly=false
+let grouped=new Map(),current='',dirty=false,gapsOnly=false,lastData
+const tabs=[...document.querySelectorAll('nav button')]
+function navigate(id){
+ el('batch').hidden=!['sources','edges','rules'].includes(id)
+ for(const t of tabs){
+  const on=t.dataset.tab===id
+  el(t.dataset.tab).hidden=!on
+  if(on){t.setAttribute('aria-current','page');el('heading').textContent=t.textContent}
+  else t.removeAttribute('aria-current')
+ }
+ window.scrollTo(0,0)
+}
+for(const tab of tabs)tab.onclick=()=>navigate(tab.dataset.tab)
+navigate('sources')
+const node=(tag,text='',cls='')=>{
+ const n=document.createElement(tag)
+ n.textContent=text;n.className=cls
+ return n
+}
+function changeRules(){
+ dirty=true
+ preview()
+}
+const clean=s=>s.toLowerCase().replace(/[\s-]+/g,'')
 function filterGaps(){
- for(const row of el('providers').children)row.hidden=gapsOnly&&row.dataset.gap!=='yes'
- el('gaps').textContent=gapsOnly?'显示全部来源':'筛选缺台来源'
- el('all').textContent=gapsOnly?'勾选缺台来源':'全选当前来源'
+ const query=clean(el('sourceQuery').value),mode=el('sourceFilter').value
+ let count=0,checked=0
+ for(const row of el('providers').children){
+  const on=row.querySelector('input').checked
+  const matches=!mode||({on,off:!on,auto:row.dataset.kind==='auto',skip:row.dataset.kind==='skip',matched:row.dataset.empty==='no',empty:row.dataset.empty==='yes'})[mode]
+  row.hidden=!matches||gapsOnly&&row.dataset.gap!=='yes'||!row.dataset.search.includes(query)
+  if(!row.hidden){count++;if(on)checked++}
+ }
+ el('sourceCount').textContent=count+' 项 · 已选 '+checked
+ el('sourceNum').textContent=grouped.size
+ el('sourceEmpty').hidden=!!count
+ el('all').disabled=count===checked
+ el('none').disabled=!checked
+ el('gaps').setAttribute('aria-pressed',String(gapsOnly))
 }
 el('gaps').onclick=()=>{gapsOnly=!gapsOnly;filterGaps()}
+el('sourceQuery').oninput=el('sourceFilter').onchange=filterGaps
+const edgeGroups=()=>[...el('cdnChoices').children]
+const edgeBoxes=group=>[...group.querySelectorAll('[data-provider]')]
+function filterEdges(open=false){
+ const enabled=new Set(selected())
+ const query=clean(el('edgeQuery').value),mode=el('edgeFilter').value
+ let count=0,total=0,checked=0
+ for(const group of edgeGroups()){
+  const active=enabled.has(group.dataset.origin)
+  const boxes=edgeBoxes(group)
+  for(const input of group.querySelectorAll('input,button'))input.disabled=!active
+  let visible=0,allowed=0
+  for(const b of boxes){
+   const row=b.closest('.edgeRow')
+   const rotation=row.querySelector('[data-rotate]')
+   row.hidden=!(group.dataset.search.includes(query)||clean(b.value).includes(query))||
+    !!mode&&!({on:b.checked,off:!b.checked,rotate:rotation?.checked})[mode]
+   if(!row.hidden)visible++
+   if(active&&b.checked)allowed++
+  }
+  group.hidden=!visible
+  if(open&&visible)group.open=!!(query||mode)
+  group.querySelector('.tag').textContent=!active?'来源未选':allowed+' / '+boxes.length+' 已授权'
+  count+=visible;total+=boxes.length;checked+=allowed
+ }
+ el('edgeNum').textContent=checked+' / '+total
+ el('edgeCount').textContent='显示 '+count+' 个节点'
+ el('edgeEmpty').hidden=!!count
+}
+el('edgeQuery').oninput=el('edgeFilter').onchange=()=>filterEdges(true)
+for(const id of ['expand','collapse'])el(id).onclick=()=>{
+ for(const g of edgeGroups())if(!g.hidden)g.open=id==='expand'
+}
+function makeGroup(origin,targets,lines,rule){
+ const group=node('details'),summary=node('summary'),tools=node('div','','groupTools')
+ group.dataset.origin=origin
+ group.dataset.search=clean([origin,...lines.map(x=>names.get(x.id))].join(' '))
+ summary.append(node('span',origin),node('span','','tag'))
+ group.append(summary,tools)
+ for(const [title,on] of [['授权本组可见项',true],['取消本组可见项',false]]){
+  const btn=node('button',title);btn.type='button'
+  btn.onclick=()=>{
+   for(const b of edgeBoxes(group))if(!b.closest('.edgeRow').hidden){
+    b.checked=on
+    if(!on){const r=b.closest('.edgeRow').querySelector('[data-rotate]');if(r)r.checked=false}
+   }
+   changeRules()
+  }
+  tools.append(btn)
+ }
+ for(const target of targets){
+  const row=node('div','','edgeRow'),label=node('label'),b=node('input')
+  b.type='checkbox';b.dataset.provider=origin;b.value=target;b.checked=!!rule.cdns?.[origin]?.includes(target)
+  label.append(b,target);row.append(label)
+  const rotating=!!rule.rotation?.[origin]?.includes(target)
+  if(rotating||/^\d+\.\d+\.\d+\.\d+$/.test(new URL(target).hostname)&&lines.some(l=>/^\/live\/cctv\d+(?:hd|md|sd)?\.m3u8$/i.test(new URL(l.url).pathname))){
+   const toggle=node('input'),repair=node('label')
+   toggle.type='checkbox';toggle.dataset.rotate=origin;toggle.value=target;toggle.checked=rotating
+   toggle.setAttribute('aria-label',target+' 智能修复')
+   toggle.oninput=()=>{if(toggle.checked)b.checked=true}
+   b.oninput=()=>{if(!b.checked)toggle.checked=false}
+   repair.append(toggle,'智能修复');row.append(repair)
+  }
+  group.append(row)
+ }
+ el('cdnChoices').append(group)
+}
+function filterCards(page){
+ const id=page==='health'?'diagnostics':'candidates'
+ const query=clean(el(page+'Query').value),mode=el(page+'Filter').value
+ let shown=0
+ for(const a of el(id).children){
+  a.hidden=!!mode&&!a.dataset.filter.split(' ').includes(mode)||!clean(a.textContent).includes(query)
+  if(!a.hidden)shown++
+ }
+ el(page+'Empty').hidden=!!shown
+}
+for(const page of ['health','catalog']){
+ el(page+'Query').oninput=el(page+'Filter').onchange=()=>filterCards(page)
+}
 const selected=()=>Array.from(el('providers').querySelectorAll('input:checked'),node=>node.value)
 let manual=new Set(),excluded=new Set()
 const scopes=()=>Array.from(el('scopes').querySelectorAll('input:checked'),x=>x.value)
@@ -68,8 +189,15 @@ function preview(){
   const added=match&&!excluded.has(box.value)&&!manual.has(box.value)
   box.checked=manual.has(box.value)||added
   if(added)auto++
-  box.parentElement.querySelector('strong').textContent=added?'自动 · ':excluded.has(box.value)?'已排除 · ':''
+  const row=box.closest('.sourceRow'),badge=row.querySelector('strong')
+  row.dataset.kind=added?'auto':excluded.has(box.value)?'skip':box.checked?'manual':'off'
+  badge.textContent={auto:'自动',skip:'已排除',manual:'手选',off:'未选'}[row.dataset.kind]
+  badge.className='tag'+(box.checked?' on':'')
  }
+ filterGaps()
+ filterEdges()
+ el('dirty').textContent=dirty?'有未保存的更改':''
+ el('undo').disabled=!dirty
  el('managed').textContent=dirs.length?'已选 '+dirs.length+' 个目录 · 自动勾选 '+auto+' 个来源 · 已排除 '+excluded.size+' 个':'仅使用手选来源'
  const origins=selected()
  const lines=origins.flatMap(o=>grouped.get(o).filter(line=>manual.has(o)||covered(line,dirs)))
@@ -77,6 +205,7 @@ function preview(){
  el('expires').required=origins.length>0||dirs.length>0
 }
 function providers(data,status){
+ lastData=data
  const rule=data.providers
  const playable=status.channels.filter(c=>['online','fallback','unstable'].includes(c.state)).length
  const checking=status.channels.filter(c=>c.state==='checking').length
@@ -103,46 +232,44 @@ function providers(data,status){
   if(!grouped.has(origin))grouped.set(origin,[])
   grouped.get(origin).push(entry)
  }
+ const expanded=new Set(edgeGroups().filter(g=>g.open).map(g=>g.dataset.origin))
+ const first=!edgeGroups().length
  el('cdnChoices').replaceChildren()
  el('providers').replaceChildren()
- if(!grouped.size)el('providers').textContent='暂无候选来源，可在下方添加一份多频道订阅。'
- for(const [origin,lines] of grouped){
-  const label=document.createElement('label'),box=document.createElement('input'),hint=document.createElement('small')
-  box.type='checkbox';box.value=origin;box.checked=rule.origins.includes(origin)
-  hint.textContent=[...new Set(lines.map(line=>names.get(line.id)))].join('、')||'当前未发现匹配频道'
-  const gaps=[...new Set(lines.filter(line=>missing.has(line.id)).map(line=>names.get(line.id)))]
-  if(gaps.length){
-   label.dataset.gap='yes'
-   hint.textContent='可补候选 '+gaps.join('、')+' · 全部 '+hint.textContent
-  }
-  label.append(box,document.createElement('strong'),origin,hint)
+ // Keep dormant saved entries accessible, after sources with current matches.
+ for(const [origin,lines] of [...grouped].sort((a,b)=>Number(!!b[1].length)-Number(!!a[1].length))){
+  const label=node('label','','sourceRow'),box=node('input'),host=node('span','','host')
+  box.type='checkbox';box.value=origin
+  host.append(box,origin)
+  const matches=[...new Set(lines.map(line=>names.get(line.id)))]
+  const gaps=new Set(lines.filter(line=>missing.has(line.id)).map(x=>x.id))
+  label.dataset.gap=gaps.size?'yes':'no'
+  label.dataset.empty=lines.length?'no':'yes'
+  label.dataset.search=clean([origin,...matches].join(' '))
+  const hint=node('small',matches.length?matches.join('、'):'暂未匹配频道')
+  if(gaps.size)hint.prepend(node('span','可补 '+gaps.size+' 台 ','tag bad'),' ')
+  label.append(host,hint,node('strong'))
   el('providers').append(label)
-  const saved=rule.cdns?.[origin]||[]
-  for(const target of new Set([...saved,...needed.filter(([o])=>o===origin).map(([,t])=>t)])){
-   const option=document.createElement('label'),input=document.createElement('input')
-   input.type='checkbox';input.dataset.provider=origin;input.value=target;input.checked=saved.includes(target)
-   option.style.overflowWrap='anywhere'
-   option.append(input,'允许分发地址（整组频道） '+origin+' → '+target)
-   el('cdnChoices').append(option)
-   if(/^\d+\.\d+\.\d+\.\d+$/.test(new URL(target).hostname)&&lines.some(l=>/^\/live\/cctv\d+(?:hd|md|sd)?\.m3u8$/i.test(new URL(l.url).pathname))){
-    const auto=document.createElement('label'),toggle=document.createElement('input')
-    toggle.type='checkbox';toggle.dataset.rotate=origin;toggle.value=target
-    toggle.checked=!!rule.rotation?.[origin]?.includes(target)
-    toggle.onchange=()=>{if(toggle.checked)input.checked=true}
-    input.onchange=()=>{if(!input.checked)toggle.checked=false}
-    auto.append(toggle,'智能修复 · 允许此来源自动切换同协议、同端口的央视公网节点')
-    el('cdnChoices').append(auto)
-   }
-  }
+  const targets=new Set([...(rule.cdns?.[origin]||[]),...needed.filter(([o])=>o===origin).map(([,t])=>t)])
+  if(targets.size)makeGroup(origin,targets,lines,rule)
  }
- filterGaps()
+ for(const [i,g] of edgeGroups().entries())g.open=expanded.has(g.dataset.origin)||first&&i===0
+ el('expires').value=''
  if(rule.until){
   const d=new Date(rule.until)
   el('expires').value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
  }
  preview()
 }
+el('undo').onclick=()=>{
+ if(dirty&&confirm('还原来源、分发节点和自动匹配的所有未保存更改？')){
+  dirty=false;current='';providers(lastData,lastData.status)
+ }
+}
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}})
+el('batch').onkeydown=e=>{if(e.key==='Enter'&&e.target.type==='search')e.preventDefault()}
 el('batch').oninput=e=>{
+ if(e.target.type==='search'||e.target.tagName==='SELECT')return
  dirty=true
  if(el('providers').contains(e.target))selectOrigin(e.target.value,e.target.checked)
  preview()
@@ -155,18 +282,22 @@ el('offScopes').onclick=()=>{
 }
 for(const id of ['all','none'])el(id).onclick=()=>{
  dirty=true
- for(const b of el('providers').querySelectorAll('input'))if(!b.parentElement.hidden)selectOrigin(b.value,id==='all')
+ for(const b of el('providers').querySelectorAll('input'))if(!b.closest('.sourceRow').hidden)selectOrigin(b.value,id==='all')
  preview()
 }
 el('batch').onsubmit=e=>{
  e.preventDefault()
  const origins=[...manual],directories=scopes()
+ if(!el('expires').checkValidity()||el('expires').required&&!(Date.parse(el('expires').value)>Date.now())){
+  navigate('rules');el('expires').focus();return message('请设置未来的整组授权截止时间。')
+ }
  if((origins.length||directories.length)&&!confirm(directories.length?'确认具备所选目录中现有及后续新增来源、手选来源的转播权限？服务器将自动接入，直到授权到期。':'确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
  const cdns={},rotation={}
- for(const box of el('cdnChoices').querySelectorAll('input[data-provider]:checked'))(cdns[box.dataset.provider]??=[]).push(box.value)
- for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked'))(rotation[box.dataset.rotate]??=[]).push(box.value)
+ for(const box of el('cdnChoices').querySelectorAll('input[data-provider]:checked:enabled'))(cdns[box.dataset.provider]??=[]).push(box.value)
+ for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked:enabled'))(rotation[box.dataset.rotate]??=[]).push(box.value)
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
- update({action:'providers',origins,directories,excluded:[...excluded],cdns,rotation,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null})
+ el('batch').inert=true
+ update({action:'providers',origins,directories,excluded:[...excluded],cdns,rotation,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
 }
 el('address').value=location.origin+'/live.m3u'
 el('copy').onclick=async()=>{
@@ -180,14 +311,18 @@ function showHealth(data){
  el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 检测清单更新、分片格式与重复内容，未核验画面台标'
  const configured=data.channels.filter(x=>x.count>0).length
  const live=data.channels.filter(x=>['online','unstable','fallback'].includes(x.state)).length
+ el('total').textContent=data.channels.length
+ el('live').textContent=live
+ el('down').textContent=data.channels.filter(c=>c.state==='offline').length
+ el('waiting').textContent=data.channels.filter(c=>c.state==='empty').length
  el('totals').textContent='目录共 '+data.channels.length+' 台 · 已配置 '+configured+' 台 · 可播放 '+live+' 台。'+(live?'':'当前播放列表为空。')
 }
 function render(data,status){
  showHealth(status)
  providers(data,status)
- el('summary').textContent=data.rows.length+' 条后台配置 · 每 5 秒刷新'
+ el('summary').textContent='最近更新 '+new Date().toLocaleTimeString('zh-CN')+' · 每 5 秒刷新'
  for(const key of ['rows','candidates','diagnostics'])el(key).replaceChildren()
- if(!data.rows.length)el('rows').textContent='暂无后台配置。文件导入的线路在下方诊断中显示。'
+ if(!data.rows.length)el('rows').textContent='暂无手动配置。文件导入的线路可在「频道监测」中查看。'
  for(const row of data.rows){
   const info=data.report[row.key]
   const result=Date.parse(row.until)<=Date.now()?'已过期':info?.reason||info?.lines?.map(l=>l.ok?l.ms+' ms · '+l.kbps+' kbps':l.reason).join(' / ')||(info?'匹配 '+info.count+' 台':'等待检测')
@@ -195,31 +330,38 @@ function render(data,status){
    编辑:()=>form(row),删除:()=>{if(confirm('删除该线路或订阅？'))update({remove:true,key:row.key})}
   })
  }
- el('cTitle').textContent='公开目录候选 · '+data.candidates.length+' 条'
- for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)})
+ el('catalogTitle').textContent='公开目录候选 · '+data.candidates.length+' 条'
+ for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)}).dataset.filter=entry.height>=1080?'hd full':entry.height>=720?'hd':''
  for(const c of status.channels){
   const state={empty:'未接入',online:'正常',unstable:'连接不稳',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
-  card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · '))
+  card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')).dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad',expired:'bad'})[c.state]||c.state
+  const badge=node('span',state,'tag '+(['online','fallback'].includes(c.state)?'on':['offline','expired','unstable'].includes(c.state)?'bad':''))
+  el('diagnostics').lastChild.firstChild.textContent=names.get(c.id)+'  '
+  el('diagnostics').lastChild.firstChild.after(badge)
  }
+ filterCards('health');filterCards('catalog')
 }
+let requestNumber=0
 async function update(change){
  if(loading&&!change)return
  loading=true
+ const request=++requestNumber
  try{
   const response=await fetch('/api/manage',{headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},method:change?'POST':'GET',body:change?JSON.stringify(change):undefined})
   if(!response.ok)throw Error(({401:'管理密钥无效',503:'后台未初始化，请先运行 setup-admin.sh',409:'线路重复或已被修改'})[response.status]||'保存或读取失败，请检查地址、域名、到期时间和权限。')
   const data=await response.json()
+  if(request!==requestNumber)return
   const status=data.status
   drawAccounts(data.audience)
-  if(change?.action==="providers"){dirty=false;current=""}
+  if(change?.action==='providers'){dirty=false;current=''}
   render(data,status)
   if(change){if(!change.action)reset();message('已保存，后台正在检测。')}
   el('login').hidden=true
   document.querySelector('main').hidden=false
   if(!timer)timer=setInterval(()=>update(),5000)
   return true
- }catch(e){message(e.message)}
- finally{loading=false}
+ }catch(e){if(request===requestNumber)message(e.message)}
+ finally{if(request===requestNumber)loading=false}
 }
 el('auth').onsubmit=e=>{
  e.preventDefault()
@@ -252,8 +394,9 @@ function drawAccounts(data){
  lastAudience=stamp
  options('guests',data.public)
  el('people').replaceChildren()
+ if(!data.users.length)el('people').textContent='暂无观看账号'
  for(const u of data.users)card('people',u.name+(u.disabled?' · 已停用':''),u.access.map(i=>groups[i]).join('、')||'仅公开频道',{
-  编辑:()=>{editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access);el('pwd').value=''},
+  编辑:()=>{el('person').scrollIntoView({block:'center'});editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access);el('pwd').value=''},
   [u.disabled?'启用':'停用']:()=>update({...u,action:'account',disabled:!u.disabled}),
   删除:()=>confirm('删除 '+u.name+' 的观看账号？')&&update({...u,action:'account',remove:true})
  })

@@ -18,7 +18,7 @@ const base=baseURL()
 let swiftProject
 const ipaPath='mobile/distribution/Qingkong-unsigned.ipa'
 const ipaHash=fs.existsSync(ipaPath)?createHash('sha256').update(fs.readFileSync(ipaPath)).digest('hex'):null
-const types={ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
+const types={css:'text/css; charset=utf-8',ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
  r.setHeader('content-type',types[path.split('.').pop()])
@@ -95,10 +95,10 @@ http.createServer(async(q,r)=>{
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')
   r.setHeader('Referrer-Policy','no-referrer')
-  r.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  r.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   return file(r,'public/admin.html')
  }
- if(path==='/admin.js')return file(r,'public/admin.js')
+ if(path==='/admin.js'||path==='/admin.css')return file(r,'public'+path)
  if(path==='/')return file(r,'public/index.html')
  if(['/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
  if(path==='/channels.js'){
