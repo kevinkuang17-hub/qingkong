@@ -37,7 +37,13 @@ function card(parent,title,desc,actions={}){
  }
  el(parent).append(node)
 }
-let grouped=new Map(),current='',dirty=false
+let grouped=new Map(),current='',dirty=false,gapsOnly=false
+function filterGaps(){
+ for(const row of el('providers').children)row.hidden=gapsOnly&&row.dataset.gap!=='yes'
+ el('gaps').textContent=gapsOnly?'显示全部来源':'筛选缺台来源'
+ el('all').textContent=gapsOnly?'勾选缺台来源':'全选当前来源'
+}
+el('gaps').onclick=()=>{gapsOnly=!gapsOnly;filterGaps()}
 const selected=()=>Array.from(el('providers').querySelectorAll('input:checked'),node=>node.value)
 function preview(){
  const origins=selected()
@@ -49,7 +55,8 @@ function providers(data,status){
  const rule=data.providers
  el('saved').textContent=' 已保存 '+rule.origins.length+' 个来源 · 自动匹配 '+(status.auto?.autoMatched||0)+' 台'+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
  const needed=(data.report.directory?.lines||[]).filter(x=>x.needed).map(x=>[x.provider,x.needed])
- const stamp=JSON.stringify([rule,data.candidates,needed])
+ const missing=new Set(status.channels.filter(c=>!c.healthy).map(c=>c.id))
+ const stamp=JSON.stringify([rule,data.candidates,needed,[...missing]])
  if(dirty||stamp===current)return
  el('autoEdges').checked=rule.autoEdges!==false
  current=stamp
@@ -66,6 +73,11 @@ function providers(data,status){
   const label=document.createElement('label'),box=document.createElement('input'),hint=document.createElement('small')
   box.type='checkbox';box.value=origin;box.checked=rule.origins.includes(origin)
   hint.textContent=[...new Set(lines.map(line=>names.get(line.id)))].join('、')||'当前未发现匹配频道'
+  const gaps=[...new Set(lines.filter(line=>missing.has(line.id)).map(line=>names.get(line.id)))]
+  if(gaps.length){
+   label.dataset.gap='yes'
+   hint.textContent='可补候选 '+gaps.join('、')+' · 全部 '+hint.textContent
+  }
   label.append(box,origin,hint)
   el('providers').append(label)
   const saved=rule.cdns?.[origin]||[]
@@ -86,6 +98,7 @@ function providers(data,status){
    }
   }
  }
+ filterGaps()
  if(rule.until){
   const d=new Date(rule.until)
   el('expires').value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -95,7 +108,7 @@ function providers(data,status){
 el('batch').oninput=()=>{dirty=true;preview()}
 for(const id of ['all','none'])el(id).onclick=()=>{
  dirty=true
- for(const b of el('providers').querySelectorAll('input'))b.checked=id==='all'
+ for(const b of el('providers').querySelectorAll('input'))if(!b.parentElement.hidden)b.checked=id==='all'
  preview()
 }
 el('batch').onsubmit=e=>{

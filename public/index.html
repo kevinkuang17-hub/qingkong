@@ -1,16 +1,41 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>晴空电视 · 频道大厅</title>
 <style>
-*{box-sizing:border-box}body{background:#0b1018;color:#f3f6fb;margin:0;font:15px system-ui,"Microsoft Yahei",sans-serif}header,main{max-width:1240px;margin:auto;padding:0 4%}header,nav,.row,.controls,footer{display:flex;align-items:center;gap:12px}header{height:88px}strong{font-size:22px;letter-spacing:1px}header i{display:grid;place-items:center;background:#aff26b;color:#101b17;font-style:normal;width:38px;height:32px;border-radius:10px;font-size:17px}input,button,a,select{font:inherit;color:inherit;border:none;cursor:pointer;text-decoration:none}input,button,select{background:#1a222e;padding:11px 18px;border-radius:12px}input{margin-left:auto;width:255px;cursor:text}button:hover,a:hover{filter:brightness(1.2)}.active,.main{background:#b2f57c;color:#102411;font-weight:700}.hero{border-radius:24px;overflow:hidden;position:relative;background:#06090f}.poster{background:linear-gradient(90deg,#07101bec,transparent 85%),linear-gradient(0deg,#07101b80,transparent),url(/wall.jpg) center 53%/cover;padding:6% 5%}small,footer,p{color:#a8b4c7}em{font:600 13px system-ui;color:#bbfa88;letter-spacing:2px}h1{font-size:clamp(29px,4vw,54px);margin:16px 0 5px}p{margin:0 0 28px;color:#d3dce9}.main{display:inline-block;padding:13px 24px;border-radius:12px}.controls{padding:14px;flex-wrap:wrap}video{width:100%;max-height:60vh;display:block;background:black}nav{flex-wrap:wrap;margin-bottom:21px}h2{font-size:21px;margin:28px 0 18px}#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}article{border-radius:16px;border:1px solid #253041;background:#141c28;position:relative;overflow:hidden}article:hover{border-color:#91bd73}article .play{padding:20px;display:block;background:none;width:100%;text-align:left}article b{font:bold italic 24px Arial;display:block;margin:5px 0 22px;color:var(--c)}article span{display:block;margin-top:6px;color:#99a9bd;font-size:13px}.star{position:absolute;top:9px;right:7px;background:none;font-size:22px;padding:9px;color:#b2f57c}footer{justify-content:space-between;margin:30px 0;padding:22px 0;border-top:1px solid #243040;font-size:13px}#grid>p{grid-column:1/-1}select{max-width:150px}.row{justify-content:space-between}#msg{color:#b2f57c}button:focus-visible,a:focus-visible{outline:2px solid #b2f57c;outline-offset:-3px}
-@media(max-width:850px){#grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:620px){#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}header{gap:7px;height:70px}strong{font-size:18px}input{width:47%;font-size:14px;padding:10px}nav{gap:6px}button{padding:10px;font-size:14px}.poster{padding:36px 20px}.main{font-size:14px;padding:13px 17px}article .play{padding:13px;font-size:14px}article b{font-size:19px}.star{top:2px;right:0;font-size:18px}footer{flex-wrap:wrap}.controls{gap:6px}.hero{border-radius:16px}}
-.play:disabled,.main:disabled{cursor:default;filter:none}.main:disabled{background:#293748;color:#dce3ee}article:has(:disabled) b{opacity:.72}article:has(:disabled):hover{border-color:#253041}.star{z-index:1}</style>
-<header><i>▶</i><strong>晴空电视</strong><input aria-label="搜索频道" placeholder="搜索频道、台号…" type="search"></header>
-<div class="row" style="max-width:1240px;margin:0 auto 12px;padding:0 4%;flex-wrap:wrap;gap:10px"><a style="color:#b2f57c" href="/apps">下载客户端</a><button id="account">登录</button><form id="signin" hidden><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button>登录观看</button></form><small id="notice"></small></div>
-<main><section class="hero"></section><div class="row"><h2>频道大厅</h2><small id="count"></small></div><nav></nav><div id="grid"></div>
-<footer><span id="status" role="status">正在读取频道状态…</span><button id="refresh">刷新频道</button><button id="test">▷ 高清播放测试</button></footer></main>
+:root{color-scheme:dark;--lime:#aff26b;--muted:#99a9bd;--panel:#131c29;--line:#233043}
+*{box-sizing:border-box}body{background:#090e16;color:#f5f8fe;margin:0;font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}header,main{width:min(1220px,92%);margin:auto}header,.brand,.row,.controls,footer,.tools,.tabs,.action,.quick button,.quick h3,.badge,.section-title{display:flex;align-items:center;gap:12px}header{height:82px;gap:22px}.brand{font-size:22px;font-weight:800;letter-spacing:1px;white-space:nowrap}.brand i{display:grid;place-items:center;background:var(--lime);color:#111d17;width:37px;height:32px;border-radius:10px;font-style:normal;font-size:16px}
+input,button,a,select{font:inherit;color:inherit;border:none;cursor:pointer;text-decoration:none}button,select,input{background:#1b2534;padding:10px 16px;border-radius:10px}input{cursor:text;min-width:0}button:hover:not(:disabled),a:hover{filter:brightness(1.18);color:var(--lime)}button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--lime);outline-offset:-2px}button:disabled{cursor:default}header input{margin-left:auto;width:min(30vw,340px);font-size:14px;padding:12px 18px;border-radius:25px;background:#141e2d;border:1px solid var(--line)}header a{white-space:nowrap;font-size:14px}#account{background:none;color:var(--lime);padding:8px 0}#signin{position:absolute;top:70px;right:4%;width:min(330px,92%);border:1px solid var(--line);border-radius:18px;background:var(--panel);box-shadow:0 20px 64px #0009;padding:18px;z-index:5}#signin>*{display:block;width:100%;margin:8px 0}
+.stage{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(260px,1fr);gap:18px}.hero,.quick{border-radius:22px;overflow:hidden;border:1px solid var(--line);background:var(--panel);min-width:0}.hero{background:#04070b;display:flex;flex-direction:column;justify-content:center}.poster{flex:1;min-height:338px;display:flex;align-items:flex-start;justify-content:flex-end;flex-direction:column;background:linear-gradient(90deg,#07101be6,#0b142857 56%,transparent),linear-gradient(0deg,#050c1aaf,transparent 90%),url(/wall.jpg) center 56%/cover;padding:5.1%}.badge{font-size:13px;letter-spacing:1px;color:#eee}.badge i,article span:before,.quick h3:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lime);box-shadow:0 0 10px #aff26b52}.badge i{margin-right:-5px}h1{font-size:clamp(30px,3.8vw,52px);line-height:1.2;margin:15px 0 10px;letter-spacing:-1px}p{color:#c4cfdf;margin:0 0 26px}button.main,.main:hover:not(:disabled){background:var(--lime);color:#12200c;font-weight:750;padding:13px 24px;border-radius:12px}.main:disabled{background:#263649;color:#ced9e9}.action [data-id]{background:#ffffff1c;padding:12px 18px;border:1px solid #ffffff30;backdrop-filter:blur(8px)}
+.quick{padding:20px;display:flex;flex-direction:column}.quick h3{margin:0 0 13px;font-size:17px;gap:9px}.quick h3 small{margin-left:auto;font-size:12px;font-weight:400}.quick button{display:flex;width:100%;text-align:left;padding:13px 11px;background:none;color:#d7e1ef;border-radius:10px;font-size:14px;gap:10px}.quick b{font:bold italic 15px Arial;color:#f7fbff;min-width:74px;letter-spacing:-.4px}.quick button:after{content:"▷";margin-left:auto;color:#8a9cb5}.quick button:hover,.quick .chosen{background:#223342}.quick .chosen:after{content:"▥";color:var(--lime)}.quick p{margin:auto;font-size:14px}.quick #rail{margin:auto 0}.controls{padding:12px;flex-wrap:wrap;background:#101827}.controls button,.controls select{padding:9px 12px;font-size:14px}.controls select{margin-left:auto;max-width:150px}video{width:100%;max-height:64vh;display:block;background:#000}#msg{color:var(--lime);font-size:13px}
+.row,.section-title,footer{justify-content:space-between}.section-title{margin:30px 0 15px}h2{font-size:23px;margin:0}small,footer{color:var(--muted);font-size:13px}.tools{gap:10px}#only{accent-color:var(--lime);width:16px;height:16px;margin:0;cursor:pointer}.tools label{font-size:14px;color:#d2dce9;cursor:pointer;display:flex;gap:7px;align-items:center}#refresh{color:#becada;background:none;font-size:14px;padding:8px}.tabs{flex-wrap:wrap;margin-bottom:20px;gap:8px}.tabs button{background:#141e2c;color:#bccadc;font-size:14px;padding:9px 18px;border-radius:30px}.tabs .active,.tabs .active:hover{background:var(--lime);color:#101b12;font-weight:750}
+#grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:13px}
+article{position:relative;border-radius:16px;background:var(--panel);border:1px solid var(--line);transition:border-color .18s,transform .18s;overflow:hidden}article:not(.off):hover{border-color:#709960;transform:translateY(-2px)}article.current{background:#182b25;border-color:#87c65c}article .play{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;background:none;padding:18px;gap:4px}article b{font:bold italic 21px Arial;color:var(--c);margin:0 0 7px;white-space:nowrap;letter-spacing:-.6px;max-width:calc(100% - 22px);text-overflow:ellipsis;overflow:hidden}article span{font-size:12px;color:#a8d197;display:flex;align-items:center;gap:6px;margin-top:8px}article span:before{height:6px;width:6px}article.off{background:#101722;color:#a4b0c3}article.off b,article.off span{color:#8999af}article.off span:before{background:#677890;box-shadow:none}.star{position:absolute;top:6px;right:5px;background:none;padding:8px;font-size:20px;color:#9eafc6;line-height:1.2}.star[aria-pressed=true]{color:var(--lime)}footer{margin:32px 0;padding:22px 0;border-top:1px solid var(--line);flex-wrap:wrap}#grid>p{grid-column:1/-1}#test{font-size:13px}#notice{color:#ffc092}#count{font-weight:400;margin-left:12px;letter-spacing:0}
+@media(max-width:1080px){#grid{grid-template-columns:repeat(4,minmax(0,1fr))}.stage{gap:12px}.quick{padding:14px}.poster{min-height:300px}.quick button{padding:12px 9px}}
+@media(max-width:880px){#grid{grid-template-columns:repeat(3,minmax(0,1fr))}.stage{display:block}.quick{display:none}.poster{min-height:260px}.tabs button{padding:8px 14px}.brand{font-size:19px}}
+@media(max-width:640px){header{height:auto;flex-wrap:wrap;gap:8px 16px;padding:16px 0}.brand{margin-right:auto;gap:8px}.brand i{width:32px;height:28px}header input{order:4;width:100%;padding:10px 16px}header a{font-size:13px}#signin{top:59px}#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.poster{min-height:242px;padding:24px 20px}.hero{border-radius:17px}h1{font-size:29px}.poster p{font-size:13px;margin:0 0 20px}button.main,.action [data-id]{padding:11px 16px;font-size:14px}.action{gap:9px}.section-title{margin:21px 0 12px}h2{font-size:19px}.tools{gap:3px}.tools label,#refresh{font-size:13px}#count{font-size:12px;margin-left:7px}.tabs{gap:6px;margin-bottom:15px}.tabs button{font-size:13px;padding:8px 12px}article .play{padding:15px 13px;font-size:14px}article b{font-size:18px}.star{font-size:18px;top:5px;right:2px}.controls{gap:7px}.controls select{margin:0}#msg{width:100%}footer{gap:14px}#status{width:100%}}
+@media(max-width:380px){.tools #refresh{font-size:0}.tools #refresh:first-letter{font-size:17px}#count{display:block;margin:0}header{gap:8px}.brand{font-size:17px}article b{font-size:16px}.poster{padding:20px 14px}.tabs button{padding:8px 10px}}
+</style>
+<header><div class="brand"><i>▶</i>晴空电视</div><input aria-label="搜索频道" placeholder="搜索频道、台号或地区" type="search"><a href="/apps">⇩ 下载客户端</a><button id="account">登录</button></header>
+<form id="signin" hidden><strong>观看账号</strong><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
+<main>
+<div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>正在直播</small></h3><div id="rail"></div></aside></div>
+<div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><label><input type="checkbox" id="only">仅看可播</label><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
+<nav class="tabs" aria-label="频道分类"></nav><div id="grid"></div>
+<footer><span id="status" role="status">正在读取频道状态…</span><button id="test">▷ 高清播放测试</button></footer></main>
 <script src="/channels.js"></script><script src="/hls.js"></script><script>
 const $=s=>document.querySelector(s),hero=$('.hero')
-let tab=0,fav=[],live=[],hls
+let tab=groups.length-2,fav=[],live=[],hls,recent=[]
+try{recent=JSON.parse(localStorage.recent||'[]');$('#only').checked=localStorage.only==='true'}catch{}
+if(!Array.isArray(recent))recent=[]
+const brands={gdnews:'GDTV',gdzj:'GDTV',gdmovie:'GDTV',gdkids:'GDTV',gdshow:'GDTV',gdedu:'GDTV',gztv:'GZTV',phoenix:'凤凰卫视',phoenixnews:'凤凰卫视',rthk32:'RTHK 32',tdmsports:'TDM',tdmshow:'TDM',tdmsat:'TDM',dwenglish:'DW',nhkworld:'NHK',bbcnews:'BBC',trtworld:'TRT',sichuan:'SCTV',hunan:'HNTV',zhejiang:'ZJTV',jiangsu:'JSTV',beijing:'BRTV',dragon:'东方卫视'}
+const brand=c=>brands[c[0]]||c[1]
+function lineup(){
+ const picks=[...recent,...fav,'cctv1','cctv13','gdsports','cctv5','cctv6','cctv4','cgtn','gztv',...live]
+ return [...new Set(picks)].filter(id=>live.includes(id)).map(id=>channels.find(c=>c[0]===id))
+}
+function refreshRail(){
+ $('#rail').innerHTML=lineup().slice(0,5).map(c=>'<button data-play="'+c[0]+'" class="'+(playing===c[0]?'chosen':'')+'"><b>'+brand(c)+'</b>'+c[2]+'</button>').join('')||'<p>'+(state==='loading'?'正在同步频道…':'暂无可播放的频道')+'</p>'
+}
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
+if(!Array.isArray(fav))fav=[]
 let state='loading',health={},playing=null,refreshing=false
 const labels={locked:'需要观看权限',empty:'暂无线路',checking:'检测中',online:'源可达',expired:'已到期',offline:'已配置 · 检测失败',unstable:'连接不稳',fallback:'已切换线路'}
 function availability(c){
@@ -37,19 +62,33 @@ function stop(){
 function poster(){
  stop();playing=null
  const subset=channels.filter(c=>tab===groups.length-2||c[3]===tab||(tab===groups.length-1&&fav.includes(c[0])))
- const c=subset.find(c=>live.includes(c[0]))||subset[0]||channels.find(c=>live.includes(c[0]))||channels[0]
- const desc=live.includes(c[0])?'站内直播 · 自动匹配画质':state==='error'?'暂时无法获取频道状态，请刷新。':state==='loading'?'正在查询直播源…':availability(c)+' · 状态会自动更新，可先收藏。'
- hero.innerHTML='<div class="poster"><em>精选频道　 /　 '+groups[c[3]]+'</em><h1>'+c[1]+' '+c[2]+'</h1><p>'+desc+'</p>'+watch(c,availability(c))+'</div>'
+ const c=lineup().find(x=>subset.includes(x))||lineup()[0]||subset[0]||channels[0]
+ const ready=live.includes(c[0])
+ const desc=ready?'站内直播 · 自动匹配画质':state==='error'?'频道加载失败，请刷新重试。':state==='loading'?'正在查询可播放频道…':'暂时没有可播放的频道，恢复后自动更新。'
+ const label=ready?(recent.includes(c[0])?'最近观看':'精选直播'):'频道预览'
+ hero.innerHTML='<div class="poster"><div class="badge">'+(ready?'<i></i>':'')+label+'　/　'+groups[c[3]]+'</div><h1>'+brand(c)+' '+c[2]+'</h1><p>'+desc+'</p><div class="action">'+watch(c,ready?'▶　立即观看':'等待可播')+'<button data-id="'+c[0]+'">'+(fav.includes(c[0])?'★ 已收藏':'☆ 收藏')+'</button></div></div>'
  $('.poster button').className='main'
+ refreshRail()
+ document.querySelectorAll('article.current').forEach(x=>x.classList.remove('current'))
 }
 function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace(/[\s-]/g,'').replace(/[臺視門澳資訊電]/g,x=>({'臺':'台','視':'视','門':'门','澳':'澳','資':'资','訊':'讯','電':'电'})[x])}
 function render(){
-$('nav').innerHTML=groups.map((g,i)=>'<button data-i="'+i+'" class="'+(tab===i?'active':'')+'">'+g+'</button>').join('')
-const term=norm($('input').value)
-const list=channels.filter(c=>term?norm(c[1]+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||tab===c[3]||tab===groups.length-1&&fav.includes(c[0]))
-$('#count').textContent=list.filter(c=>live.includes(c[0])).length+' 已接入 / '+list.length+' 个频道'
-$('#grid').innerHTML=list.map(c=>'<article style="--c:'+['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff'][c[3]]+'">'+watch(c,'<b>'+c[1]+'</b>'+c[2]+'<span>'+availability(c)+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>').join('')||'<p>'+(term?'没有找到该频道': '点击频道上的 ☆ 添加收藏')+'</p>'
+ refreshRail()
+ const term=norm($('input').value)
+ const order=[groups.length-2,...groups.slice(0,-2).map((_,i)=>i),groups.length-1]
+ $('nav').innerHTML=order.map(i=>'<button data-i="'+i+'" class="'+(!term&&tab===i?'active':'')+'">'+groups[i]+'</button>').join('')
+ const all=channels.filter(c=>term?norm(c[0]+c[1]+brand(c)+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||tab===c[3]||tab===groups.length-1&&fav.includes(c[0]))
+ const available=all.filter(c=>live.includes(c[0]))
+ const list=$('#only').checked?available:[...available,...all.filter(c=>!live.includes(c[0]))]
+ $('#count').textContent=available.length+' / '+all.length+' 可播'
+ $('#grid').innerHTML=list.map(c=>{
+  const ok=live.includes(c[0]),active=c[0]===playing
+  const color=['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff'][c[3]]
+  const status=ok?(active?'正在观看':'直播中'):availability(c)
+  return '<article class="'+(ok?'':'off ')+(active?'current':'')+'" style="--c:'+color+'">'+watch(c,'<b>'+brand(c)+'</b>'+c[2]+'<span>'+status+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>'
+ }).join('')||'<p>'+(all.length?'此分类暂无可播放频道，可关闭「仅看可播」查看全部。':term?'没有找到相关频道':'点击频道上的 ☆ 添加收藏')+'</p>'
 }
+$('#only').onchange=()=>{try{localStorage.only=$('#only').checked}catch{}render()}
 function play(id,resume=false){
 if(id!=='demo'&&!live.includes(id))return
 const old=$('video'),muted=old?.muted,volume=old?.volume
@@ -59,7 +98,7 @@ const c=channels.find(c=>c[0]===id)
 hero.innerHTML='<video controls playsinline autoplay '+(!c?'loop muted':'')+'></video><div class="controls">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'<span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button id="retry">重试</button><button id="close">关闭</button></div>'
 const v=$('video'),m=$('#msg'),s=$('select'),url='/live/'+id+'.m3u8'
 if(resume){v.muted=!!muted;v.volume=volume??1;m.textContent='线路更新，重新连接中'}
-$('#close').onclick=poster;$('#retry').onclick=()=>play(id)
+$('#close').onclick=()=>{poster();render()};$('#retry').onclick=()=>play(id)
 v.onresize=()=>m.textContent=v.videoHeight+'p'
 function reconnect(){
  if(v!==$('video')||playing!==id||reconnectTimer)return
@@ -71,7 +110,9 @@ function reconnect(){
 v.onerror=reconnect
 v.onwaiting=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},12000)}
 v.onpause=()=>clearTimeout(watchdog)
-v.onplaying=()=>{attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
+v.onplaying=()=>{
+ if(c&&recent[0]!==id){recent=[id,...recent.filter(x=>x!==id)].slice(0,6);try{localStorage.recent=JSON.stringify(recent)}catch{}render()}
+ attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(window.Hls&&Hls.isSupported()){
  hls=new Hls({liveSyncDurationCount:5,maxBufferLength:35,backBufferLength:15,abrBandWidthFactor:0.8,abrBandWidthUpFactor:0.65});hls.attachMedia(v);hls.loadSource(url)
  const instance=hls
@@ -130,14 +171,14 @@ if(window.Hls&&Hls.isSupported()){
   }catch{}
  },{once:true})
 }
-if(!resume)hero.scrollIntoView({block:'start'})
+if(!resume){render();hero.scrollIntoView({block:'start'})}
 }
 $('input').oninput=render
 document.onclick=e=>{
 const b=e.target.closest('button');if(!b)return
 const {i,id,play:p}=b.dataset
 if(i!==undefined){tab=+i;$('input').value='';if(!playing)poster();render()}
-if(id){fav=fav.includes(id)?fav.filter(x=>x!==id):[...fav,id];try{localStorage.channels=JSON.stringify(fav)}catch{}render()}
+if(id){fav=fav.includes(id)?fav.filter(x=>x!==id):[...fav,id];try{localStorage.channels=JSON.stringify(fav)}catch{}if(!playing)poster();render()}
 if(p)play(p)
 }
 $('#test').onclick=()=>play('demo')
@@ -162,7 +203,7 @@ async function refresh(){
    if(!live.includes(playing)&&player&&!draining){
     stop()
     hero.innerHTML='<div class="poster"><h1>'+channels.find(c=>c[0]===playing)[2]+'</h1><p>直播源暂不可用，恢复后自动重连。</p><button id="close">关闭</button></div>'
-    $('#close').onclick=poster
+    $('#close').onclick=()=>{poster();render()}
    }else if(live.includes(playing)&&before!==health[playing]?.version&&(!health[playing]?.continuous||!$('video')))play(playing,true)
   }
   state='ready'
@@ -188,6 +229,7 @@ async function session(body){
   if(body)location.reload()
  }catch{$('#notice').textContent='登录失败，请检查账号或稍后重试'}
 }
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#signin').hidden=true})
 $('#account').onclick=()=>account?session({logout:true}):$('#signin').hidden=!$('#signin').hidden
 $('#signin').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);session({name:f.get('username'),password:f.get('password')})}
 session()

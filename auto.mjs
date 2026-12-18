@@ -1,9 +1,14 @@
 import {extra} from './directory.mjs'
-import {autoEligible} from './network.mjs'
+import {autoEligible,external,contradicts} from './network.mjs'
 import fs from 'node:fs'
 import {matchMeta,parse} from './sources.mjs'
 
-const regions=['cn','hk','mo','global']
+const supplements={
+ free:'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
+ regional:'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u',
+ localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u'
+}
+const regions=['cn','hk','mo','global',...Object.keys(supplements)]
 const known=new Map([
  ...extra.map(([id,,,tag])=>[tag,id]),
  ...Array.from({length:17},(_,i)=>['CCTV'+(i+1)+'.cn','cctv'+(i+1)]),
@@ -26,15 +31,15 @@ export function globalCatalog(body){
  }
  return result
 }
-function item(id,url,info,height){
+function item(id,url,info,height,endpoint=false){
  const geo=/geo-blocked/i.test(info)
- const allowed=!geo&&!url.username&&!url.password&&!url.hash&&!/not available|offline/i.test(info)&&url.pathname.endsWith('.m3u8')
+ const allowed=!geo&&!url.username&&!url.password&&!url.hash&&!/not available|offline/i.test(info)&&(endpoint||url.pathname.endsWith('.m3u8'))
  return {id,url,geo,safe:allowed&&url.protocol==='https:',http:allowed&&url.protocol==='http:',height}
 }
 const cache=new Map()
 let nextRun=0,fetching=false
 export const stats={total:regions.length,restricted:[],directories:0,matched:0,eligible:0,files:0,errors:0,checked:0,pending:[],approved:0}
-export function catalog(text){
+export function catalog(text,supplement=false){
  if(!text.trim().startsWith('#EXTM3U'))throw Error()
  const result=[]
  let meta=''
@@ -47,6 +52,17 @@ export function catalog(text){
   if(!id)continue
   let url
   try{url=new URL(line)}catch{continue}
+  if(supplement){
+   try{external(url)}catch{continue}
+   if(contradicts(id,url)||url.hash||url.username||url.password)continue
+   // Exclude tokens, nested URLs, multicast proxies and unknown scripts.
+   if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))continue
+   if(/\/(?:udp|rtp)\/|@|\.mp4$|\.flv$/i.test(url.pathname))continue
+   if(!/\.m3u8$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
+   const row=item(id,url,info,Number(info.match(/(\d{3,4})p/i)?.[1]||0),true)
+   result.push(row)
+   continue
+  }
   result.push(item(id,url,info,Number(info.match(/\((\d+)p\)/)?.[1]||0)))
  }
  return result
@@ -60,9 +76,11 @@ export async function discover(get){
  try{
   const results=await Promise.allSettled(regions.map(async region=>{
    const global=region==='global'
-   const url=global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u'
+   const url=supplements[region]||(global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u')
    const body=await get(url,AbortSignal.timeout(15000),global?8388608:2097152)
-   cache.set(region,{at:Date.now(),items:global?globalCatalog(body):catalog(body)})
+   const items=global?globalCatalog(body):catalog(body,!!supplements[region])
+   if(!items.length)throw Error('empty directory')
+   cache.set(region,{at:Date.now(),items})
   }))
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
@@ -101,8 +119,19 @@ export function approved(items,rules,now=Date.now()){
 }
 
 const inbox=new Map()
+function merged(){
+ const rows=regions.map(k=>cache.get(k)).filter(c=>c&&Date.now()-c.at<3600000).flatMap(c=>c.items)
+ const denied=new Set(rows.filter(x=>x.geo).map(x=>x.id+' '+x.url.href))
+ const channels=new Map()
+ for(const row of rows){
+  if(row.geo)continue
+  if(!channels.has(row.url.href))channels.set(row.url.href,row.id)
+  else if(channels.get(row.url.href)!==row.id)channels.set(row.url.href,null)
+ }
+ return rows.filter(x=>x.geo||!denied.has(x.id+' '+x.url.href)&&channels.get(x.url.href)===x.id)
+}
 export function automatic(){
- const all=[...cache.values()].filter(c=>Date.now()-c.at<3600000).flatMap(c=>c.items)
+ const all=merged()
  stats.restricted=[...new Set(all.filter(x=>x.geo&&!all.some(y=>y.id===x.id&&(y.safe||y.http))).map(x=>x.id))]
  stats.matched=new Set(all.map(x=>x.id)).size
  stats.eligible=new Set(all.filter(x=>x.safe).map(x=>x.id)).size
@@ -137,7 +166,7 @@ export function automatic(){
 
 export function candidates(){
  const rows=new Map()
- for(const c of cache.values())if(Date.now()-c.at<3600000)for(const x of c.items){
+ for(const x of merged()){
   if(!x.safe&&!x.http)continue
   const key=x.id+' '+x.url.href
   if(!rows.has(key)||rows.get(key).height<x.height)rows.set(key,{id:x.id,url:x.url.href,height:x.height})
@@ -150,7 +179,16 @@ export function matchProviders(items,rule,now=Date.now()){
  const map={}
  if(!(Date.parse(rule?.until)>now))return map
  const allowed=new Set(rule.origins)
+ const seen=new Set(),diverse=[],other=[]
  for(const item of [...items].sort((a,b)=>b.height-a.height)){
+  const url=new URL(item.url)
+  if(!allowed.has(url.origin))continue
+  const key=item.id+' '+url.hostname
+  if(seen.has(key))other.push(item)
+  else diverse.push(item)
+  seen.add(key)
+ }
+ for(const item of [...diverse,...other]){
   const url=new URL(item.url)
   if(!allowed.has(url.origin))continue
   const line={url:url.href,until:rule.until}

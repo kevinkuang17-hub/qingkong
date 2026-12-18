@@ -425,7 +425,9 @@ export async function bufferPart(path,pools,allow,r){
   if(height&&!sessions.get(part.id)?.levels?.some(x=>x.height===height)){
    r.setHeader('Content-Type','video/mp2t');return r.end(part.data)
   }
-  const data=await rendition(part,height,loadNative)
+  const compat=sessions.get(part.id)?.levels?.some(x=>x.height===height&&x.compat)
+  const data=await rendition(part,height,loadNative,compat)
+  if(!data)return r.writeHead(503,{'Retry-After':'1'}).end()
   if(!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
   r.setHeader('Content-Type','video/mp2t')
   return r.end(data)
@@ -481,7 +483,7 @@ export async function relay(id,mode,active,pools,height=0){
    const selected=win.levels.filter(l=>l.height===height)
    return master(id,selected.length?selected:win.levels,win.translate,true)||win.manifest()
   }
-  if(mode==='live')return master(id,win.levels,win.translate)||win.manifest()
+  if(mode==='live')return master(id,win.levels,win.translate,!!win.levels[0]?.compat)||win.manifest()
   if(win.levels.some(x=>x.height===height))return win.manifest(false,height)
  }
  return win.manifest(mode==='sub')

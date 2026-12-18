@@ -12,7 +12,7 @@ const input=['-v','error','-protocol_whitelist','pipe','-f','mpegts']
 async function probe(data){
  const out=await run('ffprobe',[...input,'-select_streams','v:0','-show_entries','stream=width,height,codec_name','-of','json','pipe:0'],data)
  const video=JSON.parse(out).streams[0]
- if(!video?.width||video.height>2160||video.width>4096||video.codec_name!=='h264')throw Error()
+ if(!video?.width||video.height>2160||video.width>4096||!['h264','hevc'].includes(video.codec_name))throw Error()
  return video
 }
 let busy=0
@@ -32,12 +32,13 @@ http.createServer(async(q,r)=>{
   const video=await probe(data)
   if(q.url==='/probe')return r.end(JSON.stringify(video))
   const h=Number(q.url.slice(1))
-  if(h>=video.height)throw Error()
+  const hevc=video.codec_name==='hevc'
+  if(h>video.height||!hevc&&h===video.height)throw Error()
   const k=({360:650,540:1300,720:2300,1080:4500})[h]
   const out=await run('ffmpeg',[...input,'-threads','1','-copyts','-i','pipe:0','-map','0:v:0','-map','0:a:0?',
    '-vf','scale=-2:'+h+':flags=fast_bilinear','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',
-   '-preset','veryfast','-tune','zerolatency','-crf','23','-maxrate',k+'k','-bufsize',2*k+'k',
-   '-c:a','copy','-mpegts_copyts','1','-avoid_negative_ts','disabled','-f','mpegts','pipe:1'],data)
+   '-preset',hevc?'ultrafast':'veryfast','-tune','zerolatency','-crf','23','-maxrate',k+'k','-bufsize',2*k+'k',
+   ...(hevc?['-c:a','aac','-b:a','128k','-ac','2']:['-c:a','copy']),'-mpegts_copyts','1','-avoid_negative_ts','disabled','-f','mpegts','pipe:1'],data)
   if(out.length<564)throw Error()
   r.end(out)
  }catch{r.writeHead(422).end()}finally{busy--}

@@ -201,6 +201,14 @@ export function recentEdge(previous,source,entry){
  return [previous.entry,previous.reserveEdge].find(e=>e&&e.expires>Date.now()&&
   new URL(e.url).hostname!==new URL(entry.url).hostname)
 }
+// Revisit persistently broken endpoints less often so they cannot monopolize
+// probe slots reserved for working streams and newly discovered candidates.
+export function probeDelay(result,solo){
+ if(!result)return 0
+ if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result.reason))return 300000
+ if(result.ok)return solo&&result[verified]?15000:30000
+ return Math.min(120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
+}
 async function probe(id,lines,keep){
  const old=config[id],before=details[id]||{}
  if(old&&!lines.some(s=>valid(s)&&s.key===old.key))delete config[id]
@@ -211,7 +219,12 @@ async function probe(id,lines,keep){
  const force=urgent.delete(id)
  const checked=[]
  if(active.length&&!old&&!before.count)details[id]={state:'checking',count:active.length}
- const queue=[...active].sort((a,b)=>Number(b.url===old?.url)-Number(a.url===old?.url))
+ const score=s=>{
+  if(s.url===old?.url)return -3
+  const r=checks.get(id+fingerprint(s))
+  return !r?-2:r.ok?-1:r.checked
+ }
+ const queue=[...active].sort((a,b)=>score(a)-score(b))
  await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
  while(queue.length){
   const s=queue.shift()
@@ -220,12 +233,13 @@ async function probe(id,lines,keep){
   let result=checks.get(key)
   const restricted=['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result?.reason)
   const solo=active.length===1||before.healthy===1
-  const interval=restricted?300000:result?.ok?(solo&&result[verified]?15000:30000):15000
+  const interval=probeDelay(result,solo)
   if(!result||Date.now()-result.checked>=interval||force&&!restricted){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
    const next=await recover(s,last)
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
+   result.failures=result.ok?0:(checks.get(key)?.failures||0)+1
    result.avgMs=result.ok?Math.round((checks.get(key)?.avgMs||result.ms)*0.7+result.ms*0.3):checks.get(key)?.avgMs
    result.streak=result.ok?streak+1:0
    result.penalty=Math.min(6,penalty*0.7+(result.ok?0:2))
@@ -361,7 +375,8 @@ async function poll(){
    }
    pools[id]=[...unique.values()]
   }
-  const queue=[...ids].sort((a,b)=>Number(urgent.has(b))-Number(urgent.has(a))),keep=new Set()
+  const priority=id=>urgent.has(id)?0:config[id]?1:!details[id]?.count?2:3
+  const queue=[...ids].sort((a,b)=>priority(a)-priority(b)),keep=new Set()
   await Promise.all(Array.from({length:6},async()=>{
    while(queue.length){const id=queue.shift();await probe(id,pools[id],keep)}
   }))

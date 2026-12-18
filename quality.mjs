@@ -42,7 +42,12 @@ export async function ladder(row){
   try{
    const response=await fetch(hdURL+'/probe',{method:'POST',body:row.data,signal:AbortSignal.timeout(1500),redirect:'error'})
    if(response.ok){
-    const {height,width}=await response.json()
+    const {height,width,codec_name}=await response.json()
+    if(codec_name==='hevc'&&height&&width){
+     return sizes.filter(h=>h<=height&&h<=1080).reverse().map(h=>({
+      height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h],compat:true
+     }))
+    }
     if(height&&width){
      if(!levels.has(height))levels.set(height,{height,width,bandwidth:rates[height]||Math.max(700000,Math.round(width*height*3))})
      for(const h of sizes)if(h<height&&!levels.has(h)){
@@ -71,22 +76,22 @@ let bytes=0
 export function release(part){
  for(const [key,item] of cache)if(item.part===part){bytes-=item.size;cache.delete(key)}
 }
-export async function rendition(part,height,loadNative){
- if(!height||height===part.baseLevel?.height)return part.data
- const key=part.key+'/'+height
+export async function rendition(part,height,loadNative,compat=false){
+ if(!height||!compat&&height===part.baseLevel?.height)return part.data
+ const key=part.key+'/'+height+(compat?'/avc':'')
  if(cache.has(key))return cache.get(key).promise
- if(cache.size>=48)return part.data
+ if(cache.size>=48)return compat?null:part.data
  const item={part,size:0}
  cache.set(key,item)
  item.promise=(async()=>{
-  const candidates=part.native?.filter(x=>x.height===height&&x.avc===part.baseLevel?.avc)||[]
+  const candidates=compat?[]:part.native?.filter(x=>x.height===height&&x.avc===part.baseLevel?.avc)||[]
   for(const native of candidates.slice(0,2)){
    try{return await loadNative(part,native)}catch(e){
     if(['HTTP 401','HTTP 403','HTTP 451','region','blocked','cdn'].includes(e.message))break
    }
   }
   if(!sizes.includes(height)||!fs.existsSync('private/hd.enabled'))throw Error()
-  const response=await fetch(hdURL+'/'+height,{method:'POST',body:part.data,redirect:'error',signal:AbortSignal.timeout(4700)})
+  const response=await fetch(hdURL+'/'+height,{method:'POST',body:part.data,redirect:'error',signal:AbortSignal.timeout(compat?8500:4700)})
   if(!response.ok)throw Error()
   const data=Buffer.from(await response.arrayBuffer())
   if(data[0]!==71||data[188]!==71||data.length%188)throw Error()
@@ -97,6 +102,6 @@ export async function rendition(part,height,loadNative){
    else {item.size=data.length;bytes+=data.length}
   }
   return data
- }).catch(()=>{cache.delete(key);return part.data})
+ }).catch(()=>{cache.delete(key);return compat?null:part.data})
  return item.promise
 }

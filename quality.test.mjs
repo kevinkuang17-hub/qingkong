@@ -126,3 +126,18 @@ test('HTTP 200 error page switches playlists but an explicit region denial does 
   w.clear()
  }
 })
+
+test('HEVC uses only compatible output sizes and never returns HEVC under a failed AVC rendition',async t=>{
+ const fs=(await import('node:fs')).default
+ const {ladder}=await import('./quality.mjs')
+ const exists=fs.existsSync
+ t.mock.method(fs,'existsSync',p=>p==='private/hd.enabled'||exists(p))
+ t.mock.method(globalThis,'fetch',async url=>url.endsWith('/probe')?
+  Response.json({codec_name:'hevc',height:2160,width:3840}):new Response(null,{status:503}))
+ const part={key:'test-hevc',data:Buffer.alloc(564,71),baseLevel:{height:2160,avc:false}}
+ const levels=await ladder(part)
+ assert.deepEqual(levels.map(l=>l.height),[360,540,720,1080])
+ assert.ok(levels.every(l=>l.compat))
+ assert.equal(await rendition(part,720,null,true),null)
+ release(part)
+})
