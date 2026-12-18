@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 import {baseURL,directory,m3u,groups,channels} from './directory.mjs'
 import {feedPath} from './feeds.mjs'
-import {request,permitted,readText} from './network.mjs'
+import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
 import {config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
@@ -165,13 +165,14 @@ http.createServer(async(q,r)=>{
  if(!up.ok){await up.body?.cancel();return r.writeHead(up.status).end()}
  const type=up.headers.get('content-type')||''
  const base=new URL(up.url||url)
- if(match||base.pathname.endsWith('.m3u8')||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
+ if(match||up.edge===base.href||base.pathname.endsWith('.m3u8')||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
  const body=(await readText(up)).trim()
  if(!body.startsWith('#EXTM3U'))throw Error()
+ const policy=stationPlaylist(up.edge?{...source,edge:up.edge}:source,base,body)
  function local(ref){
  const next=new URL(ref,base)
- if(!permitted(up.edge?{...source,edge:up.edge}:source,next)||config[id]&&config[id].url!==source.url)throw Error()
- return register(id,next,up.edge)
+ if(!permitted(policy,next)||config[id]&&config[id].url!==source.url)throw Error()
+ return register(id,next,policy.edge)
  }
  const out=body.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+local(ref)+'"'):line.trim()?local(line.trim()):'').join('\n')
  r.setHeader('content-type',types.m3u8);return r.end(out)

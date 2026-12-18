@@ -39,8 +39,8 @@ function item(id,url,info,height,endpoint=false){
 }
 const cache=new Map()
 let nextRun=0,fetching=false
-export const stats={total:regions.length,restricted:[],directories:0,matched:0,eligible:0,files:0,errors:0,checked:0,pending:[],approved:0}
-export function catalog(text,supplement=false){
+export const stats={total:regions.length,restricted:[],multicastOnly:[],directories:0,matched:0,eligible:0,files:0,errors:0,checked:0,pending:[],approved:0}
+export function catalog(text,supplement=false,multicast=new Set()){
  if(!text.trim().startsWith('#EXTM3U'))throw Error()
  const result=[]
  let meta=''
@@ -53,6 +53,10 @@ export function catalog(text,supplement=false){
   if(!id)continue
   let url
   try{url=new URL(line)}catch{continue}
+  if(['udp:','rtp:'].includes(url.protocol)||/^\/(udp|rtp)\//i.test(url.pathname)){
+   multicast.add(id)
+   continue
+  }
   if(supplement){
    try{external(url)}catch{continue}
    if(contradicts(id,url)||url.hash||url.username||url.password)continue
@@ -79,9 +83,10 @@ export async function discover(get){
    const global=region==='global'
    const url=supplements[region]||(global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u')
    const body=await get(url,AbortSignal.timeout(15000),global?8388608:2097152)
-   const items=global?globalCatalog(body):catalog(body,!!supplements[region])
+   const multicast=new Set()
+   const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
    if(!items.length)throw Error('empty directory')
-   cache.set(region,{at:Date.now(),items:items.map(x=>({...x,region}))})
+   cache.set(region,{multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
   }))
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
@@ -133,6 +138,9 @@ function merged(){
 }
 export function automatic(){
  const all=merged()
+ const usable=new Set(all.filter(x=>x.safe||x.http).map(x=>x.id))
+ stats.multicastOnly=[...new Set([...cache.values()].filter(c=>Date.now()-c.at<3600000)
+  .flatMap(c=>[...c.multicast]))].filter(id=>!usable.has(id))
  stats.restricted=[...new Set(all.filter(x=>x.geo&&!all.some(y=>y.id===x.id&&(y.safe||y.http))).map(x=>x.id))]
  stats.matched=new Set(all.map(x=>x.id)).size
  stats.eligible=new Set(all.filter(x=>x.safe).map(x=>x.id)).size
@@ -146,7 +154,7 @@ export function automatic(){
  stats.approved=Object.keys(out).length
  stats.pending=[...new Set(all.filter(x=>(x.safe||x.http)&&!out[x.id]).map(x=>x.id))]
  const files=fs.existsSync('imports')?fs.readdirSync('imports',{withFileTypes:true})
-  .filter(f=>f.isFile()&&/\.(m3u8?|json)$/i.test(f.name)).map(f=>f.name).sort():[]
+  .filter(f=>f.isFile()&&/\.(m3u8?|json|txt)$/i.test(f.name)).map(f=>f.name).sort():[]
  for(const file of inbox.keys())if(!files.includes(file))inbox.delete(file)
  for(const file of files){
   try{

@@ -4,14 +4,22 @@ export {ids}
 function norm(s){
  return s.normalize('NFKC').toLowerCase()
   .replace(/[廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭]/g,x=>'广东体育台电视澳门资讯频道综艺闻财经儿录无线济凤凰湾龙宁辽贵云赛竞卫区苏兰'['廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭'.indexOf(x)])
-  .replace(/\.(cn|mo|hk)(@\w+)?$/,'')
   .replace(/\s*\[(geo-blocked|not 24\/7)\]/gi,'')
+  .replace(/\.(cn|mo|hk)(@\w+)?$/,'')
   .replace(/[\s_·-]/g,'')
-  .replace(/(\(?(?:高清|超清|标清|fhd|hd|sd|1080[pi]|720p|576i|线路\d+)\)?)+$/,'')
+  .replace(/(?:[【(\[]?(?:高清|超清|标清|fhd|hd|sd|1080[pi]|720p|576i|1920x1080|1280x720|线路\d+|#\d+|backup|备用|備用)[】)\]]?)+$/,'')
+  .replace(/\.(cn|mo|hk)(@\w+)?$/,'')
   .replace(/^中央(?:电视台)?/,'央视').replace(/^cctv0(?=\d)/,'cctv')
 }
 const aliases=new Map([['凤凰香港','phoenixhk'],['东莞综合','dgnews'],['广州竞赛体育','gzsport'],['大湾区卫视','gdbay'],['tvb翡翠台','jade'],['tvb明珠台','pearl'],['凤凰中文','phoenix'],['凤凰资讯','phoenixnews'],['澳视卫星','tdmsat'],['gdtv新闻','gdnews'],['广东新闻台','gdnews'],['广东电视台新闻频道','gdnews'],['广东新闻频道','gdnews'],['gdxw','gdnews'],['珠江频道','gdzj'],['广州电视台综合频道','gztv'],['dwenglish','dwenglish'],['nhkworldjapan','nhkworld']])
 for(const [alias,id] of Object.entries({cctv4asia:'cctv4','cctv4亚洲版':'cctv4','cctv4中文国际亚洲版':'cctv4',tdmoumun:'macau',tdminformation:'info',rthktv31:'rthk31',tvbjade:'jade',tvbpearl:'pearl',guangdongsports:'gdsports',gdtvsports:'gdsports',gdty:'gdsports',广体:'gdsports',广东电视台体育频道:'gdsports',无线翡翠台:'jade',无线明珠台:'pearl',香港翡翠台:'jade',香港明珠台:'pearl',澳视资讯:'info',港台31:'rthk31'}))aliases.set(alias,id)
+for(const [id,number,title] of [['gdedu',1,'经济科教'],['gdmovie',4,'影视'],['gdkids',5,'少儿']]){
+ for(const alias of ['tvs'+number,'tvs'+number+title,'南方'+title,'广东'+title+'台','广东电视台'+title+'频道']){
+  aliases.set(alias,id)
+ }
+}
+aliases.set('广东综艺台','gdshow')
+aliases.set('广东电视台综艺频道','gdshow')
 for(const n of [31,32]){
  for(const label of ['港台','香港电台电视','rthktv'])aliases.set(label+n,'rthk'+n)
 }
@@ -58,8 +66,19 @@ export function parse(text,until,origins,multi=false){
     if(Array.isArray(item?.alternates))for(const entry of item.alternates)add(key,entry)
    }
   }
+ }else if(!source.startsWith('#EXTM3U')){
+  // IPTV TXT: channel,url#url. Keep query parameters byte-for-byte.
+  for(const row of source.split(/\r?\n/)){
+   const line=row.trim()
+   if(!line||line.startsWith('#'))continue
+   const comma=line.search(/[,，]/)
+   if(comma<=0)throw Error('需要 M3U、TXT 或 JSON')
+   const name=line.slice(0,comma).trim(),urls=line.slice(comma+1).trim()
+   if(/^#genre#$/i.test(urls))continue
+   for(const url of urls.split(/#(?=https?:\/\/)/i))add(name,url.trim())
+  }
+  if(!Object.keys(out).length)throw Error('无可用频道')
  }else{
-  if(!source.startsWith('#EXTM3U'))throw Error('需要 M3U 或 JSON')
   let meta
   for(const row of source.split(/\r?\n/)){
    const line=row.trim()

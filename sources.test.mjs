@@ -26,3 +26,15 @@ test('new regional feeds match traditional labels and reject conflicting IDs',()
  assert.deepEqual(Object.keys(parsed.out),['gzsport','dgnews','gdbay','phoenixhk','heilongjiang','liaoning','guizhou','yunnan'])
  assert.equal(parsed.skipped.length,1)
 })
+
+test('TXT groups, exact station aliases, query strings and trusted alternatives',()=>{
+ const txt=['广东,#genre#','TVS-4 [1080p],'+url+'?x=1,2#'+url+'?x=3','南方少兒（高清），'+url,
+ '廣東經濟科教 线路 2,'+url,'广东综艺台,'+url,'翡翠台 backup,'+url,
+ 'TVB翡翠台（备用）,https://denied.example/x','CCTV5+,'+url].join('\n')
+ const {out,skipped}=parse(txt,until,[new URL(url).origin],true)
+ assert.deepEqual(Object.keys(out),['gdmovie','gdkids','gdedu','gdshow','jade'])
+ assert.equal(out.gdmovie.url,url+'?x=1,2')
+ assert.equal(out.gdmovie.alternates[0].url,url+'?x=3')
+ assert.equal(skipped.length,2)
+ assert.throws(()=>parse('广东影视,'+url,undefined))
+})

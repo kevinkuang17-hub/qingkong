@@ -2,7 +2,7 @@ import {synchronized,startup,videoPTS} from './media.mjs'
 import {variants,corresponding,ladder,master,rendition,release} from './quality.mjs'
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
-import {request,checkTarget,readText} from './network.mjs'
+import {stationPlaylist,request,checkTarget,readText} from './network.mjs'
 import {channels} from './directory.mjs'
 
 const english=new Set(channels.filter(c=>c[3]===5).map(c=>c[0]))
@@ -134,7 +134,13 @@ async function pull(s,signal,send){
   if(res.edge)s={...s,edge:res.edge}
   const base=new URL(res.url||url)
   if(!body.includes('#EXT-X-STREAM-INF:'))return {list:parseMedia(body,base),source:s,native,baseLevel}
+  s=stationPlaylist(s,base,body)
   native=variants(body,base,s,true)
+  // Single-rendition masters often provide only bandwidth, no resolution.
+  if(!native.length&&!body.includes('AUDIO=')&&!body.includes('URI=')){
+   const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
+   if(refs.length===1){url=checkTarget(s,new URL(refs[0],base));continue}
+  }
   if(!native.length)throw Error('external audio')
   baseLevel=native.find(x=>x.url.href===s.variant)||native.find(x=>x.height===s.preferred)||native.find(x=>x.height<=1080)||native[0]
   url=baseLevel.url

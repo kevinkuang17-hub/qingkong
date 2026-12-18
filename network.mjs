@@ -47,7 +47,7 @@ function regionalStation(root,target,id){
  const short=shortCodes.get(id)
  if(short)return !root.search&&!root.port&&/^\/[A-Za-z0-9]{5}$/.test(root.pathname)&&
   target.protocol==='https:'&&!target.port&&!isIP(target.hostname)&&target.hostname.includes('.')&&
-  [`/163189/${short}`,`/163189/${short}/`].includes(target.pathname)
+  ([`/163189/${short}`,`/163189/${short}/`].includes(target.pathname)||id==='hoytv'&&target.pathname==='/163189/hoy')
  const code=regionalCodes.get(id)
  if(!code||root.protocol!=='http:'||target.protocol!=='http:'||isIP(root.hostname)!==4||isIP(target.hostname)!==4)return false
  const name=root.pathname.match(/^\/live\/([a-z]+)\.m3u8$/)?.[1]
@@ -70,6 +70,7 @@ function scopedPath(target,u){
  if(u.pathname===target.pathname)return true
  if(target.pathname.endsWith('.m3u8'))return u.pathname.startsWith(target.pathname.slice(0,-5)+'/')&&!/%|\\/.test(u.pathname)
  const key=target.pathname.split('/')[2],params=u.searchParams
+ if(/^\/api\/[a-z0-9]+\/\d{1,18}$/.test(u.pathname)&&u.pathname.split('/')[2]===key&&!u.search)return true
  return u.pathname==='/api'&&params.size===2&&params.get('h')===key&&/^[A-Za-z0-9_.=-]{8,2048}$/.test(params.get('u')||'')
 }
 export function edgeScope(s,target){
@@ -109,6 +110,28 @@ export function checkTarget(source,target){
  if(!permitted(source,target))throw Object.assign(Error('cdn'),{needed:target.origin})
  return target
 }
+// A channel-specific HTTPS edge may move to a second HTTPS host.
+// Never send a plaintext request, relay a query or grant an entire origin.
+function stationHop(s,base,next){
+ if(!s.edge||!s.channelEdge||base.href!==s.edge||base.protocol!=='https:'||
+    !/^\/163189\/[a-z0-9]+\/?$/.test(base.pathname)||!edgeScope(s,base)||
+    next.port||next.search||next.hash||s.channelEdge.excluded.includes(next.origin))return
+ const path=base.pathname.replace(/\/$/,'')
+ if(next.pathname.replace(/\/$/,'')!==path&&!(path==='/163189/hoy2'&&next.pathname==='/163189/hoy'))return
+ const secure=new URL(next)
+ if(secure.protocol==='http:')secure.protocol='https:'
+ if(edgeScope(s,secure))return secure.href
+}
+// Only a single HLS rendition can replace an edge. No arbitrary URI tags.
+export function stationPlaylist(s,base,body){
+ if(!s.edge||!s.channelEdge||!body.includes('#EXT-X-STREAM-INF:')||body.includes('URI='))return s
+ const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
+ if(refs.length!==1)return s
+ const target=new URL(refs[0],base)
+ if(target.protocol!=='https:')return s
+ const edge=stationHop(s,base,target)
+ return edge?{...s,edge}:s
+}
 export async function request(value,{signal,headers={},own=false,source}={}){
  if(!own&&source){
   let url=external(value)
@@ -117,11 +140,15 @@ export async function request(value,{signal,headers={},own=false,source}={}){
    const result=await getOnce(url,{signal,headers,follow:true})
    if(!result.location)return {...result,edge:source.edge}
    const next=external(new URL(result.location,url))
+   if(hops===1){
+    const edge=stationHop(source,url,next)
+    if(edge){source={...source,edge};url=new URL(edge);continue}
+   }
    if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
    const id=source.channelId||channel(new URL(source.url).pathname)
    if(contradicts(id,next))throw Error('mismatch')
    if(!hops&&/\/expired\.html?$/i.test(next.pathname))throw Error('expiredLink')
-   if(!hops&&url.href===source.url&&!permitted(source,next)){
+   if(!hops&&url.href===source.url&&(!permitted(source,next)||source.channelEdge&&next.protocol==='https:')){
     const edge=edgeScope(source,next)
     if(edge)source={...source,edge}
    }

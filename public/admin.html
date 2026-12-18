@@ -34,9 +34,9 @@
 <p>选中当前全部目录和下方三项同频道验证，保留已排除来源。核对授权范围与期限后保存，后台会持续查找、检测和切换。</p>
 <div id="scopes" class="choices"></div><div class="tools"><small id="managed"></small><button type="button" id="offScopes">关闭目录自动接入</button></div></div>
 <div class="panel"><h2>动态节点</h2><label><input type="checkbox" id="channelEdges">自动验证所选目录的同频道分发节点</label>
-<small>仅在有分发授权时开启。允许央视公网 80 → 82、8181 → 88 及广东体育、珠江、翡翠、明珠的特定 HTTPS 路径。仅跟随入口首次跳转，不永久信任新域名。</small>
+<small>仅在有分发授权时开启。允许央视公网 80 → 82、8181 → 88 及广东体育、珠江、翡翠、明珠的特定 HTTPS 路径。支持同频道 HTTPS 节点迁移和单画质清单，不永久信任新域名。</small>
 <label><input type="checkbox" id="regionalEdges">自动验证同频道卫视及港澳分发节点</label>
-<small>仅适用于已授权目录。卫视限同台编码的公网 IPv4 端口 80 → 82 或 88、82 → 81。港澳限指定 HTTPS 频道路径。不会永久添加新域名。</small>
+<small>仅适用于已授权目录。卫视限同台编码的公网 IPv4 端口 80 → 82 或 88、82 → 81。港澳限指定 HTTPS 频道路径，可跟随同台节点迁移和单画质清单。不会永久添加新域名。</small>
 <label><input type="checkbox" id="autoEdges" checked>自动验证已授权央视来源的同频道动态节点（公网 IPv4 端口 82 → 81，仅限对应直播路径）</label>
 </div>
 <div class="panel"><h2>授权期限</h2><label>整组授权截止时间（本地时区）<input type="datetime-local" id="expires"></label><small id="saved"></small></div></section>
@@ -50,7 +50,7 @@
 <label>HLS 直播地址或 HTTPS 订阅地址<input id="url" type="url" required placeholder="https://media.example.org/live/index.m3u8"></label>
 <label>允许的媒体与 CDN 来源（订阅必填，多个用空格分隔）<input id="origins" placeholder="https://a.example.org https://b.example.org"></label>
 <label>授权截止时间（本地时区）<input id="until" type="datetime-local" required></label>
-<small>仅添加有权转播的可信来源。HTTP 为明文传输，请勿包含密钥。订阅支持 M3U 和 JSON。跨域分片需填写完整来源，含协议和非默认端口。</small>
+<small>仅添加有权转播的可信来源。HTTP 为明文传输，请勿包含密钥。订阅支持 M3U、TXT 和 JSON。跨域分片需填写完整来源，含协议和非默认端口。</small>
 <div><button type="submit">保存并检测</button><button type="button" id="cancel">取消编辑</button></div>
 </form></div><div class="panel"><h2>已配置的线路和订阅</h2><div id="rows"></div></div></section>
 <section id="catalog" hidden><div class="panel"><h2 id="catalogTitle">公开目录候选</h2><p>可将单条候选填入线路编辑器，确认授权并保存。</p>

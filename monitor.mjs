@@ -6,7 +6,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
 import {feeds} from './feeds.mjs'
 import {entries,providers} from './management.mjs'
-import {request,checkTarget,readText,contradicts} from './network.mjs'
+import {stationPlaylist,request,checkTarget,readText,contradicts} from './network.mjs'
 
 // Signed playlist addresses never enter JSON reports or public status.
 const selectedVariant=Symbol('verified variant')
@@ -30,7 +30,7 @@ export function status(){
  return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
   const row=details[id]||{state:'empty'}
   const state=config[id]&&!valid(config[id])?'expired':row.state
-  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.directories<stats.total?'目录不完整，等待重试':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
+  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.directories<stats.total?'目录不完整，等待重试':stats.multicastOnly.includes(id)?'仅发现组播，需转为 HLS':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
   return {id,...row,state,reason}
  })}
 }
@@ -61,9 +61,11 @@ export async function measure(s,send=request,child=null){
     if(/not available in your (area|region|country)|地区限制|区域限制/i.test(body))throw Error('region')
     throw Error('format')
    }
+   if(!s.own&&/^#EXT-X-ENDLIST\s*$/m.test(body))return {ok:false,reason:'直播已结束',stage}
    const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
    const master=body.includes('#EXT-X-STREAM-INF:')
    if(!refs.length||!master&&!body.includes('#EXTINF:'))throw Error('empty')
+   if(master)s=stationPlaylist(s,url,body)
    if(master&&!body.includes('AUDIO=')){
     const levels=variants(body,url,s,true)
     if(levels.length>1){
@@ -127,7 +129,11 @@ export async function measure(s,send=request,child=null){
     value:createHash('sha256').update(sequence+' '+new URL(refs.at(-1),base).pathname).digest('hex'),
     window:Math.max(75000,Math.min(300000,target*5000))
    }:undefined
-   const initial=!i&&format==='TS'&&!repair&&body.length<=32768&&!s.own?
+   // A scoped single-rendition master has no alternative level to lose.
+   // Reuse its verified media endpoint instead of repeating the redirect chain.
+   const direct=i===1&&s.edge===base.href&&base.pathname.startsWith('/163189/')&&!!s.channelEdge
+   if(direct)entry={url:base.href,edge:s.edge,expires:listedAt+45000}
+   const initial=(!i||direct)&&format==='TS'&&!repair&&body.length<=32768&&!s.own?
     {body,base:base.href,edge:s.edge,expires:listedAt+Math.min(8000,target*750)}:undefined
    return {ok:true,ms,format,[startup]:initial,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
   }
@@ -209,20 +215,46 @@ export function probeDelay(result,solo){
  if(!result)return 0
  if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result.reason))return 300000
  if(result.ok)return solo&&result[verified]?15000:30000
- return Math.min(120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
+ return Math.min(solo&&result.reason==='连接超时'?45000:120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
 }
 // Bound actual network work, not the number of channels with up-to-date policy.
 const running=new Map(),waiting=[],urgentWait=[]
-let probing=0
-async function limited(id,pool,fn,priority=false){
- if(probing>=12)await new Promise(resolve=>priority?urgentWait.push(resolve):waiting.push(resolve))
- else probing++
+let probing=0,scheduled=false
+const loads=new Map()
+// Batch each poll before allocating slots so the first slow host cannot
+// monopolize the queue. Fill idle capacity even for a single-provider list.
+function dispatch(){
+ scheduled=false
+ while(probing<12&&(urgentWait.length||waiting.length)){
+  const list=urgentWait.length?urgentWait:waiting
+  let index=0,min=Infinity
+  for(let i=0;i<list.length;i++){
+   const n=loads.get(list[i].host)||0
+   if(n<min){min=n;index=i}
+   if(!min)break
+  }
+  const [{host,resolve}]=list.splice(index,1)
+  loads.set(host,min+1)
+  probing++
+  resolve()
+ }
+}
+async function limited(id,pool,source,fn,priority=false){
+ const host=new URL(source.url).hostname
+ await new Promise(resolve=>{
+  const list=priority?urgentWait:waiting
+  list.push({host,resolve})
+  if(!scheduled){scheduled=true;queueMicrotask(dispatch)}
+ })
  try{
-  if(poolsById.get(id)===pool)return await fn()
+  if(poolsById.get(id)===pool&&valid(source))return await fn()
+  return {ok:false,reason:'授权到期'}
  }finally{
-  if(urgentWait.length)urgentWait.shift()()
-  else if(waiting.length)waiting.shift()()
-  else probing--
+  const remaining=loads.get(host)-1
+  if(remaining)loads.set(host,remaining)
+  else loads.delete(host)
+  probing--
+  dispatch()
  }
 }
 // Keep the playing route and working reserves. Use vacant slots for untested
@@ -260,7 +292,7 @@ function windowFor(lines,current,lookup,now){
  const selected=new Set(),hosts=new Set()
  for(const {s,tier} of rank){
   const host=new URL(s.url).hostname
-  if(tier>1&&(hosts.has(host)||tier>=3))continue
+  if(tier===4||tier>1&&hosts.has(host))continue
   selected.add(s);hosts.add(host)
   if(selected.size===6)break
  }
@@ -271,8 +303,9 @@ function windowFor(lines,current,lookup,now){
  return lines.filter(s=>selected.has(s))
 }
 async function probe(id,candidates){
- const lines=probeWindow(candidates,config[id],s=>checks.get(id+fingerprint(s)))
- const queued=candidates.length-lines.length
+ const eligible=candidates.filter(valid)
+ const lines=probeWindow(eligible,config[id],s=>checks.get(id+fingerprint(s)))
+ const queued=eligible.length-lines.length
  const old=config[id],before=details[id]||{}
  const retained=s=>fingerprint(s)===fingerprint(old)||subCache.has(s.key)&&s.key===old.key&&JSON.stringify(s.origins)===JSON.stringify(old.origins)
  if(old&&(!valid(old)||!lines.some(s=>valid(s)&&retained(s))))delete config[id]
@@ -289,6 +322,12 @@ async function probe(id,candidates){
   return r?.ok?-2:!r?-1:r.checked
  }
  const queue=[...active].sort((a,b)=>score(a)-score(b))
+ // Start the second worker on another origin when equally ranked.
+ if(queue.length>2){
+  const host=new URL(queue[0].url).hostname
+  const other=queue.findIndex(s=>score(s)===score(queue[1])&&new URL(s.url).hostname!==host)
+  if(other>1)queue.splice(1,0,...queue.splice(other,1))
+ }
  await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
  while(queue.length&&poolsById.get(id)===pool){
   const s=queue.shift()
@@ -301,7 +340,7 @@ async function probe(id,candidates){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
    const budget=probeBudget(result,active.length>1,last)
-   const next=await limited(id,pool,()=>recover(s,last,request,budget),!!last||force)
+   const next=await limited(id,pool,s,()=>recover(s,last,request,budget),!!last||force)
    if(poolsById.get(id)!==pool)return
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
    result.failures=result.ok?0:(checks.get(key)?.failures||0)+1
@@ -336,7 +375,7 @@ async function probe(id,candidates){
  if(old&&!checked.some(x=>x.result.ok&&fingerprint(x.source)===fingerprint(old))){
   for(const x of checked)if(x.result.ok&&Date.now()-x.result.checked>4000){
    const s=x.source
-   const fresh=await limited(id,pool,()=>measure(s),true)
+   const fresh=await limited(id,pool,s,()=>measure(s),true)
    if(poolsById.get(id)!==pool)return
    x.result={...trackProgress(fresh,x.result),id,key:s.key,checked:Date.now()}
    x.result.streak=x.result.ok?1:0
@@ -348,7 +387,7 @@ async function probe(id,candidates){
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
   .map(x=>({...x.source,[startup]:x.result[startup],entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
- const row={queued,state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
+ const row={queued,state:candidates.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
@@ -368,7 +407,7 @@ async function probe(id,candidates){
   if(failure.reason==='连接超时'&&failure.stage)row.reason=failure.stage+'连接超时'
   // Keep a working URL while its provider rotates to an invalid replacement.
   const replacement=active.find(s=>old&&s.key===old.key&&s.url!==old.url&&s.key&&!s.own&&s.key!=='import'&&s.key!=='local'&&subCache.has(s.key))
-  if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await limited(id,pool,()=>measure(old)))?.ok){
+  if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await limited(id,pool,old,()=>measure(old)))?.ok){
    if(poolsById.get(id)!==pool)return
    old.until=new Date(Math.min(Date.parse(old.until),Date.parse(replacement.until))).toISOString()
    config[id]=old
