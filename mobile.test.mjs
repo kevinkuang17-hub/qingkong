@@ -29,7 +29,7 @@ test('live playlist frozen across checks, then recovers',async()=>{
 test('extra stations match local and official identifiers',()=>{
  for(const [id,title,,tag] of extra){
   assert.equal(identify(title),id)
-  assert.equal(identify(tag),id)
+  assert.equal(identify(tag||id),id)
  }
 })
 test('viewer cannot stream restricted groups and sessions are revoked',async()=>{

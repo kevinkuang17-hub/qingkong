@@ -11,7 +11,7 @@ const supplements={
 export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang'}
 const regions=Object.keys(directoryNames)
 const known=new Map([
- ...extra.map(([id,,,tag])=>[tag,id]),
+ ...extra.filter(row=>row[3]).map(([id,,,tag])=>[tag,id]),
  ...Array.from({length:17},(_,i)=>['CCTV'+(i+1)+'.cn','cctv'+(i+1)]),
  ['CCTV4Asia.cn','cctv4'],['GuangdongSports.cn','gdsports'],['Jade.hk','jade'],['Pearl.hk','pearl'],
  ['TDMOuMun.mo','macau'],['TDMInformation.mo','info'],['RTHKTV31.hk','rthk31']
@@ -195,10 +195,10 @@ export function permittedCandidates(items,rule,now=Date.now()){
   return item.directories?.some(k=>scopes.has(k))
  })
 }
-export function matchProviders(items,rule,now=Date.now()){
+export function matchProviders(items,rule,now=Date.now(),limit=6){
  const map={}
  const manual=new Set(rule?.origins)
- const seen=new Set(),diverse=[],other=[]
+ const urls=new Set(),seen=new Set(),diverse=[],other=[]
  const allowed=permittedCandidates(items,rule,now)
  const priority=x=>Number(manual.has(new URL(x.url).origin))
  for(const item of allowed.sort((a,b)=>priority(b)-priority(a)||b.height-a.height)){
@@ -210,6 +210,9 @@ export function matchProviders(items,rule,now=Date.now()){
  }
  for(const item of [...diverse,...other]){
   const url=new URL(item.url)
+  const key=item.id+' '+url.href
+  if(urls.has(key))continue
+  urls.add(key)
   const line={url:url.href,until:rule.until}
   if(rule.channelEdges===true&&item.directories?.some(k=>Object.hasOwn(directoryNames,k)&&rule.directories?.includes(k))){
    line.channelEdge={id:item.id,excluded:rule.excluded||[]}
@@ -221,7 +224,7 @@ export function matchProviders(items,rule,now=Date.now()){
   if(!head)map[item.id]=line
   else if(head.url!==line.url){
    const others=head.alternates??=[]
-   if(others.length<5&&!others.some(x=>x.url===line.url))others.push(line)
+   if(others.length<limit-1)others.push(line)
   }
  }
  return map

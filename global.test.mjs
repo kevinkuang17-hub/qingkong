@@ -49,3 +49,23 @@ test('broken endpoint backoff is bounded and clears after a successful probe',as
  assert.equal(probeDelay({reason:'HTTP 403',failures:1}),300000)
  assert.equal(probeDelay({ok:true,failures:10}),30000)
 })
+
+test('monitor explores beyond six, preserves playback and keeps restricted routes cooling',async()=>{
+ const {probeWindow}=await import('./monitor.mjs')
+ const lines=Array.from({length:14},(_,i)=>({id:'dgnews',height:720,url:'https://media.example/'+i+'.m3u8'}))
+ const head=matchProviders([...lines,...lines],{origins:['https://media.example'],until:'2099'},0,Infinity).dgnews
+ const all=[head,...head.alternates].map(x=>({...x,key:'directory'}))
+ assert.equal(all.length,14)
+ const history=new Map(),now=1000000
+ const local={key:'local',url:'https://other.example/local.m3u8'}
+ const select=()=>probeWindow([local,...all],all[0],s=>history.get(s),now)
+ for(let i=0;i<3;i++){
+  const choices=select()
+  assert.equal(choices.length,7)
+  assert.ok(choices.includes(local)&&choices.includes(all[0]))
+  for(const s of choices.slice(1))history.set(s,{ok:s===all[0]||s===all[9],checked:now,reason:'HTTP 403'})
+ }
+ assert.equal(history.size,14)
+ history.set(all[13],{ok:false,checked:now-20000,reason:'连接超时'})
+ assert.ok(select().includes(all[13])&&select().includes(all[9]))
+})

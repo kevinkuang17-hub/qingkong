@@ -167,3 +167,23 @@ test('cached HLS response does not wait for slow origin and stops on revocation'
   assert.equal(await relay('testsingle','live',null,pools),undefined)
  }finally{finish?.()}
 })
+
+test('a hung first backup does not block a second station feed',async()=>{
+ const w=new Window('dgnews'),c=line('c')
+ let failed=false,release
+ const stuck=new Promise(resolve=>{release=resolve})
+ const send=async u=>{
+  if(failed&&u.hostname==='a.example')throw Error('offline')
+  if(u.hostname==='b.example')await stuck
+  if(u.pathname.endsWith('.m3u8'))return new Response(content(u.hostname==='a.example'?10:100))
+  return new Response(Buffer.alloc(188*3,71))
+ }
+ try{
+  await w.update([a],()=>true,send)
+  failed=true;w.lastCheck=0
+  await Promise.race([w.update([a,b,c],()=>true,send),new Promise((_,reject)=>setTimeout(()=>reject(Error('backup blocked')),3000).unref())])
+  assert.equal(w.switchCount,1)
+  assert.equal(w.rows.at(-1).seq,102)
+  assert.match(w.rows.at(-1).origin,/c\.example/)
+ }finally{release();w.clear()}
+})

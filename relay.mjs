@@ -159,10 +159,12 @@ export class Window {
   this.rows=[];this.spare=[];clearInterval(this.timer)
  }
  async warm(source,send=request){
-  if(this.warming)return this.warming
   const key=fingerprint(source)
+  this.warming??=new Map()
+  if(this.warming.has(key))return this.warming.get(key)
+  const background=!this.warming.size
   const signal=AbortSignal.timeout(6000)
-  this.warming=(async()=>{
+  const work=(async()=>{
    const {list,source:scoped,native,baseLevel}=await pull(source,signal,send)
    const cached=this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000)
    const last=this.rows.at(-1)
@@ -173,10 +175,13 @@ export class Window {
     const data=await download(x,scoped,signal,send)
     return {...x,data,native,baseLevel,scoped,hash:mark(data),origin:key,at:Date.now()}
    }))
-   this.spare=[...cached,...loaded].sort((a,b)=>a.seq-b.seq)
-   while(this.spare.length&&(this.spare.length>16||sizeOf(this.spare)+sizeOf(this.ahead||[])>32*MB))this.spare.shift()
-  })().finally(()=>{this.warming=null})
-  return this.warming
+   const reserve=[...cached,...loaded].sort((a,b)=>a.seq-b.seq)
+   while(reserve.length&&(reserve.length>16||sizeOf(reserve)+sizeOf(this.ahead||[])>32*MB))reserve.shift()
+   if(background&&this.rows.at(-1)?.origin===last?.origin)this.spare=reserve
+   return reserve
+  })().finally(()=>this.warming.delete(key))
+  this.warming.set(key,work)
+  return work
  }
  async batch(source,send=request){
   const signal=AbortSignal.timeout(6500)
@@ -185,7 +190,7 @@ export class Window {
   if(last&&last.origin!==key){
    const select=()=>align(this.rows,this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000))
    let next=select()
-   if(!next.length){await this.warm(source,send);next=select()}
+   if(!next.length)next=align(this.rows,await this.warm(source,send))
    if(!next.length)throw Error('behind')
    if(next.some(x=>Math.round(x.duration)>this.target))throw Error('long segment')
    return next.slice(0,3)
@@ -337,21 +342,26 @@ export class Window {
     // Hedge a slow request, but give the active feed preference.
     const other=Promise.race([wait(this.rows.length<3||this.pace?.stressed?500:1100),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
-     let best,score=Infinity
-     for(const alternative of standbys.slice(0,3)){
-      try{
-       const result=await attempt(alternative)
-       if(!result.length)continue
-       const gap=Math.abs(result[0].date-end(this.rows.at(-1)||{}))
-       if(gap<500||!current)return result
-       // Prefer a clock-aligned candidate over an unknown program time.
-       if(!Number.isFinite(gap)){best??=result;continue}
-       if(gap<score){score=gap;best=result}
-      }catch{}
-     }
-     if(!best)throw Error('backup')
-     // A quick but unaligned standby must not displace a working stream.
-     return first.catch(()=>best)
+     // A stalled standby must not consume the entire playback reserve.
+     // Stagger requests, give aligned segments priority and stop scheduling
+     // further probes once the primary succeeds or a replacement wins.
+     const last=this.rows.at(-1)
+     let done=false,best,score=Infinity
+     first.then(()=>{done=true},()=>{})
+     const probes=standbys.slice(0,3).map(async(alternative,index)=>{
+      if(index)await wait(index*650)
+      if(done)throw Error('settled')
+      const result=await attempt(alternative)
+      if(!result.length)throw Error('empty')
+      const gap=Math.abs(result[0].date-end(last||{}))
+      if(gap<500||!current){done=true;return result}
+      if(gap<score){score=gap;best=result}
+      else best??=result
+      // Allow a competing clock-aligned feed a short opportunity to win.
+      if(standbys.length>1)await wait(850)
+      return first.catch(()=>{done=true;return best})
+     })
+     return Promise.any(probes)
     })
     batch=await Promise.any([first,other])
    }else{

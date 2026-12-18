@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-export const groups=['CCTV 央视','香港','澳门','广东','卫视','国际英语']
+export const groups=['CCTV 央视','香港','澳门','广东','卫视','国际英语','地方台']
 const cctv='综合 财经 综艺 中文国际 体育 电影 国防军事 电视剧 纪录 科教 戏曲 社会与法 新闻 少儿 音乐 奥林匹克 农业农村'.split(' ')
 const numbers='一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七'.split(' ')
 export const channels=cctv.map((n,i)=>['cctv'+(i+1),'CCTV-'+(i+1),n,0,'央视'+numbers[i]+'套 央视'+(i+1)+'套'])
@@ -31,9 +31,39 @@ export const extra=[
  ['zhejiang', '浙江卫视', 4, 'ZhejiangSatelliteTV.cn'],
  ['jiangsu', '江苏卫视', 4, 'JiangsuSatelliteTV.cn'],
  ['beijing', '北京卫视', 4, 'BeijingSatelliteTV.cn'],
- ['dragon', '东方卫视', 4, 'DragonTV.cn']
+ ['dragon', '东方卫视', 4, 'DragonTV.cn'],
+ ['gdbay', '广东大湾区', 3, '', 'GDTV'],
+ ['gdpublic', '广东公共', 3, '', 'GDTV'],
+ ['gzfilm', '广州影视', 3, '', 'GZTV'],
+ ['gzsport', '广州竞赛', 3, '', 'GZTV'],
+ ['dgnews', '东莞新闻综合', 3, 'DongguanComprehensiveNewsChannel.cn', 'DGTV'],
+ ['dglife', '东莞生活资讯', 3, '', 'DGTV'],
+ ['hynews', '河源综合', 3, '', 'HYTV'],
+ ['hypublic', '河源公共', 3, '', 'HYTV'],
+ ['phoenixhk', '凤凰香港台', 1, '', '凤凰卫视'],
+ ['hoytv', 'HOY电视', 1, 'HOYTV.hk', 'HOY'],
+ ['viutv', '香港99台', 1, 'ViuTV.hk', 'ViuTV'],
+ ['anhui', '安徽卫视', 4, 'AnhuiTV.cn', 'AHTV'],
+ ['shandong', '山东卫视', 4, 'ShandongSatelliteTV.cn', 'SDTV'],
+ ['jiangxi', '江西卫视', 4, 'JiangxiTV.cn', 'JXTV'],
+ ['tianjin', '天津卫视', 4, 'TianjinTV.cn', 'TJTV'],
+ ['liaoning', '辽宁卫视', 4, 'LiaoningTV.cn', 'LNTV'],
+ ['hebei', '河北卫视', 4, 'HebeiTV.cn', 'HEBTV'],
+ ['heilongjiang', '黑龙江卫视', 4, 'HeilongjiangTV.cn', 'HLJTV'],
+ ['guizhou', '贵州卫视', 4, 'GuizhouTV.cn', 'GZSTV'],
+ ['yunnan', '云南卫视', 4, 'YunnanSatelliteTV.cn', 'YNTV'],
+ ['qinghai', '青海卫视', 4, 'QinghaiTV.cn', 'QHTV'],
+ ['guangxi', '广西卫视', 4, '', 'GXTV'],
+ ['henan', '河南卫视', 4, '', 'HNTV'],
+ ['hubei', '湖北卫视', 4, '', 'HBTV'],
+ ['lznews', '兰州新闻综合', 6, 'LanzhouComprehensiveNewsChannel.cn', 'LZTV'],
+ ['ncnews', '南昌新闻综合', 6, 'NanchangNewsGeneralistChannel.cn', 'NCTV'],
+ ['asnews', '安顺新闻综合', 6, 'AnshunComprehensiveNewsChannel.cn', 'ASTV'],
+ ['jscity', '江苏公共新闻', 6, 'JiangsuPublicNewsChannel.cn', 'JSTV'],
+ ['hnlife', '湖南经视', 6, 'HunanEconomyChannel.cn', 'HNETV'],
+ ['jxcity', '江西都市', 6, 'JiangxiCityChannel.cn', 'JXTV']
 ]
-for(const [id,title,group,tag] of extra)channels.push([id,id.toUpperCase(),title,group,tag])
+for(const [id,title,group,tag,brand=id.toUpperCase()] of extra)channels.push([id,brand,title,group,tag])
 export const ids=channels.map(c=>c[0])
 export function baseURL(){
  const env=fs.existsSync('.env')?fs.readFileSync('.env','utf8'):''

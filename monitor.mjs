@@ -210,19 +210,38 @@ export function probeDelay(result,solo){
  return Math.min(120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
 }
 // Bound actual network work, not the number of channels with up-to-date policy.
-const running=new Map(),waiting=[]
+const running=new Map(),waiting=[],urgentWait=[]
 let probing=0
-async function limited(id,pool,fn){
- if(probing>=12)await new Promise(resolve=>waiting.push(resolve))
+async function limited(id,pool,fn,priority=false){
+ if(probing>=12)await new Promise(resolve=>priority?urgentWait.push(resolve):waiting.push(resolve))
  else probing++
  try{
   if(poolsById.get(id)===pool)return await fn()
  }finally{
-  if(waiting.length)waiting.shift()()
+  if(urgentWait.length)urgentWait.shift()()
+  else if(waiting.length)waiting.shift()()
   else probing--
  }
 }
-async function probe(id,lines){
+// Keep the playing route and working reserves. Use vacant slots for untested
+// directory entries, then retry due failures, oldest first. Keep cooldown
+// history outside the window until a route leaves the authorized directory.
+export function probeWindow(lines,current,lookup,now=Date.now()){
+ const directory=lines.filter(s=>s.key==='directory')
+ if(directory.length<=6)return lines
+ const rank=directory.map(s=>{
+  const r=lookup(s)
+  const due=r&&now-r.checked>=probeDelay(r,false)
+  const tier=s.url===current?.url?0:r?.ok?1:!r?2:due?3:4
+  return {s,tier,time:tier===3?r.checked:0}
+ })
+ rank.sort((a,b)=>a.tier-b.tier||a.time-b.time)
+ const selected=new Set(rank.slice(0,6).map(x=>x.s))
+ return lines.filter(s=>s.key!=='directory'||selected.has(s))
+}
+async function probe(id,candidates){
+ const lines=probeWindow(candidates,config[id],s=>checks.get(id+fingerprint(s)))
+ const queued=candidates.length-lines.length
  const old=config[id],before=details[id]||{}
  const retained=s=>fingerprint(s)===fingerprint(old)||subCache.has(s.key)&&s.key===old.key&&JSON.stringify(s.origins)===JSON.stringify(old.origins)
  if(old&&(!valid(old)||!lines.some(s=>valid(s)&&retained(s))))delete config[id]
@@ -236,7 +255,7 @@ async function probe(id,lines){
  const score=s=>{
   if(s.url===old?.url)return -3
   const r=checks.get(id+fingerprint(s))
-  return !r?-2:r.ok?-1:r.checked
+  return r?.ok?-2:!r?-1:r.checked
  }
  const queue=[...active].sort((a,b)=>score(a)-score(b))
  await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
@@ -250,7 +269,7 @@ async function probe(id,lines){
   if(!result||Date.now()-result.checked>=interval||force&&!restricted){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
-   const next=await limited(id,pool,()=>recover(s,last))
+   const next=await limited(id,pool,()=>recover(s,last),!!last||force)
    if(poolsById.get(id)!==pool)return
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
    result.failures=result.ok?0:(checks.get(key)?.failures||0)+1
@@ -260,6 +279,16 @@ async function probe(id,lines){
    checks.set(key,result)
   }
   checked.push({source:s,result})
+  // Publish a verified replacement without waiting for unrelated timeouts.
+  if(old&&config[id]===old&&checked.some(x=>x.source.url===old.url&&!x.result.ok)){
+   const replacement=choose(checked.filter(x=>Date.now()-x.result.checked<=4000))
+   if(replacement){
+    const r=replacement.result
+    config[id]={...replacement.source,entry:r[verified],variant:r[selectedVariant],preferred:r.preferred,mediaHost:r[delivery]?.host}
+    details[id]={state:'fallback',queued,count:active.length,reason:'已自动切换可用线路',checked:r.checked,version:randomUUID()}
+   }
+  }
+  if(!result.ok)pool.ready=pool.ready.filter(x=>x.url!==s.url)
   if(result.ok&&valid(s)&&!pool.ready.some(x=>x.url===s.url)){
    const line={...s,entry:result[verified],variant:result[selectedVariant],preferred:result.preferred}
    pool.ready.push(line)
@@ -275,7 +304,7 @@ async function probe(id,lines){
  if(old&&!checked.some(x=>x.result.ok&&fingerprint(x.source)===fingerprint(old))){
   for(const x of checked)if(x.result.ok&&Date.now()-x.result.checked>4000){
    const s=x.source
-   const fresh=await limited(id,pool,()=>measure(s))
+   const fresh=await limited(id,pool,()=>measure(s),true)
    if(poolsById.get(id)!==pool)return
    x.result={...trackProgress(fresh,x.result),id,key:s.key,checked:Date.now()}
    x.result.streak=x.result.ok?1:0
@@ -287,7 +316,7 @@ async function probe(id,lines){
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
   .map(x=>({...x.source,entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
- const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
+ const row={queued,state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
@@ -383,7 +412,7 @@ async function poll(){
   for(const s of rows)if(s.id!=='subscription')add({[s.id]:s},s.priority,s.key)
   for(const l of lists)add(l.data,1,'subscription')
   add(read(automatic,{}),3,'import')
-  const matched=matchProviders(candidates(),read(providers,{}))
+  const matched=matchProviders(candidates(),read(providers,{}),Date.now(),Infinity)
   add(matched,3,'directory')
   stats.approved+=stats.pending.filter(id=>matched[id]).length
   stats.pending=stats.pending.filter(id=>!matched[id])
