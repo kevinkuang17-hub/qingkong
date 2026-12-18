@@ -187,3 +187,52 @@ test('a hung first backup does not block a second station feed',async()=>{
   assert.match(w.rows.at(-1).origin,/c\.example/)
  }finally{release();w.clear()}
 })
+
+test('start on three ready segments, retain late reserve only while authorized',async()=>{
+ for(const revoke of [true,false]){
+  let grant=true,unblock
+  const blocked=new Promise(resolve=>{unblock=resolve})
+  const w=new Window('cctv1')
+  const send=async u=>{
+   if(u.pathname.endsWith('.m3u8'))return new Response(content(1)+'\n#EXTINF:5,\n4.ts')
+   if(u.pathname==='/4.ts')await blocked
+   return new Response(Buffer.alloc(564,71))
+  }
+  try{
+   await Promise.race([w.update([a],()=>grant,send),new Promise((_,reject)=>setTimeout(()=>reject(Error('slow reserve')),550).unref())])
+   assert.equal(w.rows.length,3)
+   grant=!revoke
+   unblock()
+   await new Promise(resolve=>setImmediate(resolve))
+   assert.equal(w.rows.length,revoke?3:4)
+   if(!revoke)assert.equal(w.hold,5000)
+  }finally{unblock();w.clear()}
+ }
+})
+test('fresh probe skips a playlist roundtrip, stale or expired URLs refresh without leaking signed paths',async()=>{
+ const {measure}=await import('./monitor.mjs')
+ const {startup}=await import('./media.mjs')
+ let requests=0,removed=false
+ const send=async u=>{
+  if(u.pathname.endsWith('.m3u8')){
+   requests++
+   return new Response(content(removed?10:1).replaceAll('.ts','.ts?token=hidden'))
+  }
+  if(removed&&Number.parseInt(u.pathname.slice(1))<10)throw Error('HTTP 410')
+  return new Response(Buffer.alloc(564,71))
+ }
+ const result=await measure(a,send)
+ assert.ok(result[startup])
+ assert.doesNotMatch(JSON.stringify(result),/hidden/)
+ for(const scenario of ['fresh','gone','expired']){
+  const w=new Window('cctv1')
+  const initial={...result[startup]}
+  if(scenario==='expired')initial.expires=0
+  removed=scenario==='gone'
+  requests=0
+  await w.update([{...a,[startup]:initial}],()=>true,send)
+  assert.equal(requests,scenario==='fresh'?0:1)
+  assert.doesNotMatch(w.manifest(),/hidden/)
+  w.clear()
+ }
+})

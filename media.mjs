@@ -1,4 +1,6 @@
 // Validate a bounded HLS sample without retaining payloads or signed URLs.
+// Keep the verified media playlist in memory only, off public status JSON.
+export const startup=Symbol('verified startup playlist')
 export function mediaKind(bytes,body,type=''){
  const prefix=bytes.subarray(0,256).toString('utf8').trimStart()
  if(/not available in your (area|region|country)|地区限制|区域限制/i.test(prefix))throw Error('region')

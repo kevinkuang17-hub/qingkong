@@ -50,6 +50,10 @@ export async function ladder(row){
     }
     if(height&&width){
      if(!levels.has(height))levels.set(height,{height,width,bandwidth:rates[height]||Math.max(700000,Math.round(width*height*3))})
+     // This rendition is already in the relay. No native refetch or encode.
+     if(codec_name==='h264'&&(!row.baseLevel||height===row.baseLevel.height)){
+      levels.set(height,{...levels.get(height),direct:true,origin:row.origin})
+     }
      for(const h of sizes)if(h<height&&!levels.has(h)){
       levels.set(h,{height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h]})
      }
@@ -63,7 +67,9 @@ export function master(id,levels,translate,force=false){
  if(levels.length<2&&!translate&&!force)return
  const lines=['#EXTM3U','#EXT-X-VERSION:6']
  if(translate)lines.push('#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="zh",NAME="简体中文 · 自动翻译",LANGUAGE="zh-Hans",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI="/sub/'+id+'.m3u8"')
- for(const l of levels.length>(force?0:1)?levels:[{bandwidth:5000000}]){
+ const fast=levels.find(l=>l.direct&&l.height<=720&&l.bandwidth<=3500000)
+ const ordered=fast?[fast,...levels.filter(l=>l!==fast)]:levels
+ for(const l of levels.length>(force?0:1)?ordered:[{bandwidth:5000000}]){
   lines.push('#EXT-X-STREAM-INF:BANDWIDTH='+l.bandwidth+(l.height?',RESOLUTION='+l.width+'x'+l.height:'')+(translate?',SUBTITLES="zh"':''),
    l.height?'/quality/'+id+'/'+l.height+'.m3u8':'/video/'+id+'.m3u8')
  }

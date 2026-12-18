@@ -1,4 +1,4 @@
-import {synchronized} from './media.mjs'
+import {synchronized,startup} from './media.mjs'
 import {variants,corresponding,ladder,master,rendition,release} from './quality.mjs'
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
@@ -184,6 +184,22 @@ export class Window {
   return work
  }
  async batch(source,send=request){
+  const hint=source[startup]
+  if(!this.rows.length&&hint?.expires>Date.now()&&Date.parse(source.until)>Date.now()){
+   try{
+    const scoped=hint.edge?{...source,edge:hint.edge}:source
+    const base=checkTarget(scoped,new URL(hint.base))
+    const list=parseMedia(hint.body,base)
+    if(list.length>=3)return await this.collect(source,send,{list,source:scoped,native:[]})
+   }catch(e){
+    if(['HTTP 401','HTTP 403','HTTP 451','region','blocked','cdn','downgrade'].includes(e.message))throw e
+    // A rolling origin may already have discarded the oldest cached segment.
+    if(!/^HTTP (404|410)$/.test(e.message))throw e
+   }
+  }
+  return this.collect(source,send)
+ }
+ async collect(source,send,initial){
   const signal=AbortSignal.timeout(6500)
   const key=fingerprint(source)
   const last=this.rows.at(-1)
@@ -198,7 +214,7 @@ export class Window {
   if(last&&this.ahead?.[0]?.origin===key&&this.ahead[0].seq===last.seq+1){
    return this.ahead.slice(0,3)
   }
-  const {list,source:scoped,native,baseLevel}=await pull(source,signal,send)
+  const {list,source:scoped,native,baseLevel}=initial||await pull(source,signal,send)
   let add=list.slice(-3)
   if(last){
    add=list.filter(x=>x.seq>last.seq).slice(0,4)
@@ -220,7 +236,7 @@ export class Window {
   }
   if(add.some(x=>this.target&&Math.round(x.duration)>this.target))throw Error('long segment')
   for(const x of add)checkTarget(scoped,x.url)
-  const loaded=await Promise.allSettled(add.map(async x=>{
+  const tasks=add.map(async x=>{
    const started=performance.now()
    const row={...x,native,baseLevel,scoped,origin:key}
    try{row.data=await download(x,scoped,signal,send)}
@@ -233,7 +249,22 @@ export class Window {
    }
    const ratio=(performance.now()-started)/(1000*x.duration)
    return {...row,hash:mark(row.data),ratio}
-  }))
+  })
+  const full=Promise.allSettled(tasks)
+  if(!last&&tasks.length>3){
+   // Do not hold the first playable playlist hostage to a slow reserve segment.
+   const early=await Promise.race([full,Promise.allSettled(tasks.slice(0,3))])
+   if(early.length===3&&early.every(x=>x.status==='fulfilled')){
+    const ready=await Promise.race([full,wait(60)])
+    if(!ready){
+     const first=early.map(x=>x.value)
+     first.reserve=full
+     first.target=Math.max(...add.map(x=>Math.ceil(x.duration)))
+     return first
+    }
+   }
+  }
+  const loaded=await full
   // Never lose a whole batch because the newest segment is not ready yet.
   const batch=[]
   for(const r of loaded){
@@ -250,7 +281,7 @@ export class Window {
  }
  append(batch){
   if(!batch.length)return
-  if(!this.target)this.target=Math.max(4,...batch.map(x=>Math.ceil(x.duration)))
+  if(!this.target)this.target=Math.max(4,batch.target||0,...batch.map(x=>Math.ceil(x.duration)))
   // On long single-source playlists hold back up to 15s of real media.
   // Publish on a clock even when origin requests stall. Never replay old rows.
   const now=Date.now()
@@ -388,6 +419,27 @@ export class Window {
    }
    if(batch.length&&this.ahead?.length)this.ahead=this.ahead.filter(x=>x.origin===batch[0].origin&&x.seq>batch.at(-1).seq)
    this.append(batch)
+   if(batch.reserve){
+    const tail=this.rows.at(-1)
+    batch.reserve.then(results=>{
+     if(this.rows.at(-1)!==tail)return
+     const extra=[]
+     for(const r of results.slice(3)){
+      if(r.status!=='fulfilled')break
+      extra.push(r.value)
+     }
+     if(!extra.length||!valid(extra))return
+     if(this.single){
+      let hold=0
+      for(const x of extra.slice().reverse()){
+       if(hold+x.duration>15)break
+       hold+=x.duration
+      }
+      this.hold=hold*1000
+     }
+     this.append(extra)
+    }).catch(()=>{})
+   }
    this.lastCheck=Date.now()
   })().finally(()=>{this.loading=null})
   return this.loading
@@ -435,8 +487,8 @@ export async function bufferPart(path,pools,allow,r){
   if(height&&!sessions.get(part.id)?.levels?.some(x=>x.height===height)){
    r.setHeader('Content-Type','video/mp2t');return r.end(part.data)
   }
-  const compat=sessions.get(part.id)?.levels?.some(x=>x.height===height&&x.compat)
-  const data=await rendition(part,height,loadNative,compat)
+  const level=sessions.get(part.id)?.levels?.find(x=>x.height===height)
+  const data=level?.direct&&level.origin===part.origin?part.data:await rendition(part,height,loadNative,level?.compat)
   if(!data)return r.writeHead(503,{'Retry-After':'1'}).end()
   if(!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
   r.setHeader('Content-Type','video/mp2t')

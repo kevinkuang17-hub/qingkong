@@ -141,3 +141,16 @@ test('HEVC uses only compatible output sizes and never returns HEVC under a fail
  assert.equal(await rendition(part,720,null,true),null)
  release(part)
 })
+
+test('a buffered AVC 720p origin is advertised first, retaining adaptive alternatives',async t=>{
+ const fs=(await import('node:fs')).default
+ const {ladder}=await import('./quality.mjs')
+ const exists=fs.existsSync
+ t.mock.method(fs,'existsSync',p=>p==='private/hd.enabled'||exists(p))
+ t.mock.method(globalThis,'fetch',async()=>Response.json({codec_name:'h264',audio:'aac',height:720,width:1280}))
+ const levels=await ladder({data:Buffer.alloc(564,71),origin:'private'})
+ const list=master('cctv1',levels,false)
+ assert.ok(list.indexOf('/720.m3u8')<list.indexOf('/360.m3u8'))
+ assert.equal(levels.filter(x=>x.direct).length,1)
+ assert.doesNotMatch(list,/private/)
+})

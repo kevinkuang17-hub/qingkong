@@ -1,4 +1,4 @@
-import {mediaKind} from './media.mjs'
+import {mediaKind,startup} from './media.mjs'
 import {variants} from './quality.mjs'
 import {expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
@@ -85,7 +85,7 @@ export async function measure(s,send=request,child=null){
    for(const ref of [...refs,...Array.from(body.matchAll(/URI="([^"]+)"/g),m=>m[1])]){
     checkTarget(s,new URL(ref,url))
    }
-   const base=url
+   const base=url,listedAt=Date.now()
    url=new URL(master?refs[0]:refs.at(-1),url)
    if(master)continue
    stage='视频分片'
@@ -127,7 +127,9 @@ export async function measure(s,send=request,child=null){
     value:createHash('sha256').update(sequence+' '+new URL(refs.at(-1),base).pathname).digest('hex'),
     window:Math.max(75000,Math.min(300000,target*5000))
    }:undefined
-   return {ok:true,ms,format,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
+   const initial=!i&&format==='TS'&&!repair&&body.length<=32768&&!s.own?
+    {body,base:base.href,edge:s.edge,expires:listedAt+Math.min(8000,target*750)}:undefined
+   return {ok:true,ms,format,[startup]:initial,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
   }
   throw Error('format')
  }catch(e){return {ok:false,reason:reason(e),stage,...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
@@ -314,13 +316,13 @@ async function probe(id,candidates){
    const replacement=choose(checked.filter(x=>Date.now()-x.result.checked<=4000))
    if(replacement){
     const r=replacement.result
-    config[id]={...replacement.source,entry:r[verified],variant:r[selectedVariant],preferred:r.preferred,mediaHost:r[delivery]?.host}
+    config[id]={...replacement.source,[startup]:r[startup],entry:r[verified],variant:r[selectedVariant],preferred:r.preferred,mediaHost:r[delivery]?.host}
     details[id]={state:'fallback',queued,count:active.length,reason:'已自动切换可用线路',checked:r.checked,version:randomUUID()}
    }
   }
   if(!result.ok)pool.ready=pool.ready.filter(x=>x.url!==s.url)
   if(result.ok&&valid(s)&&!pool.ready.some(x=>x.url===s.url)){
-   const line={...s,entry:result[verified],variant:result[selectedVariant],preferred:result.preferred}
+   const line={...s,[startup]:result[startup],entry:result[verified],variant:result[selectedVariant],preferred:result.preferred}
    pool.ready.push(line)
    if(!config[id]){
     config[id]=line
@@ -345,7 +347,7 @@ async function probe(id,candidates){
  const healthy=checked.filter(x=>x.result.ok&&valid(x.source))
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
-  .map(x=>({...x.source,entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
+  .map(x=>({...x.source,[startup]:x.result[startup],entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
  const row={queued,state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
@@ -353,7 +355,7 @@ async function probe(id,candidates){
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
    version:!force&&config[id]&&fingerprint(config[id])===fingerprint(source)?details[id]?.version||randomUUID():randomUUID()})
   const reserveEdge=recentEdge(old,source,result[verified])
-  config[id]={...source,entry:result[verified],variant:result[selectedVariant],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
+  config[id]={...source,[startup]:result[startup],entry:result[verified],variant:result[selectedVariant],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
   if(reserveEdge)row.recentEdge=true
  }else if(active.length){
   if(active.some(s=>s.key==='directory'))expedite()
