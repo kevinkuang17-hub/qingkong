@@ -90,6 +90,8 @@ struct Viewer: Decodable { let name: String }
         stop()
         if !resume { attempts = 0; preferred = 0 }
         now = channel
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         message = "正在连接 " + channel.name
         let route = attempts == 0 ? "mobile" : (attempts % 2 == 1 ? "safe" : "live")
         let path = preferred > 0 && attempts == 0 ? "select/\(channel.id)/\(preferred)" : route + "/" + channel.id
