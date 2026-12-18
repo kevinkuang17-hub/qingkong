@@ -73,7 +73,7 @@ v.onwaiting=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v
 v.onpause=()=>clearTimeout(watchdog)
 v.onplaying=()=>{attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(window.Hls&&Hls.isSupported()){
- hls=new Hls({liveSyncDurationCount:5,maxBufferLength:35,backBufferLength:15});hls.attachMedia(v);hls.loadSource(url)
+ hls=new Hls({liveSyncDurationCount:5,maxBufferLength:35,backBufferLength:15,abrBandWidthFactor:0.8,abrBandWidthUpFactor:0.65});hls.attachMedia(v);hls.loadSource(url)
  const instance=hls
  function chooseQuality(index){
   instance.loadLevel=index
@@ -98,7 +98,21 @@ if(window.Hls&&Hls.isSupported()){
   preferredHeight=instance.levels[index]?.height||0
   chooseQuality(index)
  }
- hls.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)reconnect()})
+ let lastRepair=-Infinity
+ hls.on(Hls.Events.ERROR,(_,e)=>{
+  if(!e.fatal||instance!==hls)return
+  if(e.type===Hls.ErrorTypes.MEDIA_ERROR&&performance.now()-lastRepair>30000){
+   lastRepair=performance.now()
+   m.textContent='正在恢复解码'
+   try{
+    instance.recoverMediaError()
+    clearTimeout(watchdog)
+    watchdog=setTimeout(()=>{if(v===$('video')&&v.readyState<3)reconnect()},8000)
+    return
+   }catch{}
+  }
+  reconnect()
+ })
 }else{
  v.src=url;s.hidden=true
  if(c)v.addEventListener('loadedmetadata',async()=>{

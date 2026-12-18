@@ -117,7 +117,7 @@ function showHealth(data){
  const a=data.auto
  if(a)el("auto").textContent=(a.checked?"公开目录 "+a.directories+"/"+(a.total||3)+" · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
  const time=t=>t?new Date(t).toLocaleTimeString('zh-CN'):''
- el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 仅检测清单和分片可达性'
+ el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 检测清单更新、分片格式与重复内容，未核验画面台标'
  const configured=data.channels.filter(x=>x.count>0).length
  const live=data.channels.filter(x=>['online','unstable','fallback'].includes(x.state)).length
  el('totals').textContent='目录共 '+data.channels.length+' 台 · 已配置 '+configured+' 台 · 可播放 '+live+' 台。'+(live?'':'当前播放列表为空。')
@@ -139,7 +139,7 @@ function render(data,status){
  for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)})
  for(const c of status.channels){
   const state={empty:'未接入',online:'正常',unstable:'连接不稳',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
-  card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条':c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · '))
+  card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · '))
  }
 }
 async function update(change){

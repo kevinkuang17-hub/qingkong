@@ -6,7 +6,7 @@ import {Window} from './relay.mjs'
 
 const line={url:'https://tv.example/master.m3u8',priority:1,until:'2099-01-01'}
 const body='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nhigh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720\nlow.m3u8\n'
-const media='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:44\n#EXTINF:4,\npart.ts'
+const media='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:44\n#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z\n#EXTINF:4,\npart.ts'
 test('report real variants, block third party hosts and preserve subtitles on manual selection',()=>{
  const tags=body+'#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160\nhttps://invalid.example/other.m3u8'
  const levels=variants(tags,new URL(line.url),line)

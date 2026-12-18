@@ -1,3 +1,4 @@
+import {synchronized} from './media.mjs'
 import {variants,corresponding,ladder,master,rendition,release} from './quality.mjs'
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
@@ -131,6 +132,15 @@ export function align(history,standby){
  }
  return standby.slice(-1)
 }
+// Estimate how much of the media duration is spent fetching a complete
+// segment. A small probe or a prefetched standby would distort this signal.
+export function pace(previous,ratio){
+ const cost=previous?previous.cost*0.65+ratio*0.35:ratio
+ const slow=ratio>=0.75?(previous?.slow||0)+1:0
+ const fast=ratio<=0.4?(previous?.fast||0)+1:0
+ const stressed=slow>=2||!!previous?.stressed&&fast<4
+ return {cost,slow,fast,stressed}
+}
 export class Window {
  constructor(id,translate=false){
   this.id=id;this.translate=translate;this.next=0;this.skipped=0
@@ -198,6 +208,7 @@ export class Window {
   if(add.some(x=>this.target&&Math.round(x.duration)>this.target))throw Error('long segment')
   for(const x of add)checkTarget(scoped,x.url)
   const loaded=await Promise.allSettled(add.map(async x=>{
+   const started=performance.now()
    const row={...x,native,baseLevel,scoped,origin:key}
    try{row.data=await download(x,scoped,signal,send)}
    catch(error){
@@ -206,7 +217,8 @@ export class Window {
     row.data=await loadNative(row,alternate,send)
     row.baseLevel=alternate
    }
-   return {...row,hash:mark(row.data)}
+   const ratio=(performance.now()-started)/(1000*x.duration)
+   return {...row,hash:mark(row.data),ratio}
   }))
   // Never lose a whole batch because the newest segment is not ready yet.
   const batch=[]
@@ -289,8 +301,8 @@ export class Window {
    const current=this.rows.at(-1)?.origin
    const order=[...sources].sort((a,b)=>Number(fingerprint(b)===current)-Number(fingerprint(a)===current))
    const primary=order[0]
-   const rankHost=primary&&new URL(primary.url).hostname
-   function diversity(line){return new URL(line.url).hostname===rankHost?1:0}
+   const host=line=>line.mediaHost||new URL(line.url).hostname
+   function diversity(line){return host(line)===host(primary)?1:0}
    const rank=line=>Number(this.failures.get(fingerprint(line))>Date.now())*10+diversity(line)
    const standbys=order.slice(1).sort((a,b)=>rank(a)-rank(b))
    const backup=standbys[0]
@@ -314,7 +326,7 @@ export class Window {
    let batch
    if(backup){
     // Hedge a slow request, but give the active feed preference.
-    const other=Promise.race([wait(this.rows.length<3?500:1100),first.catch(()=>null)]).then(async completed=>{
+    const other=Promise.race([wait(this.rows.length<3||this.pace?.stressed?500:1100),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
      let best,score=Infinity
      for(const alternative of standbys.slice(0,3)){
@@ -322,12 +334,15 @@ export class Window {
        const result=await attempt(alternative)
        if(!result.length)continue
        const gap=Math.abs(result[0].date-end(this.rows.at(-1)||{}))
-       if(!Number.isFinite(gap)||gap<500)return result
+       if(gap<500||!current)return result
+       // Prefer a clock-aligned candidate over an unknown program time.
+       if(!Number.isFinite(gap)){best??=result;continue}
        if(gap<score){score=gap;best=result}
       }catch{}
      }
      if(!best)throw Error('backup')
-     return best
+     // A quick but unaligned standby must not displace a working stream.
+     return first.catch(()=>best)
     })
     batch=await Promise.any([first,other])
    }else{
@@ -342,6 +357,8 @@ export class Window {
     }
    }
    if(!valid(batch))throw Error('revoked')
+   if(batch.length&&current!==batch[0].origin)this.pace=undefined
+   if(batch.length===1&&Number.isFinite(batch[0].ratio))this.pace=pace(this.pace,batch[0].ratio)
    if(batch.length&&current&&current!==batch[0].origin){
     this.ahead=this.spare.filter(x=>x.origin===batch[0].origin&&x.seq>batch.at(-1).seq)
     this.spare=[]
@@ -373,7 +390,7 @@ export function reserve(id){
  if(!win?.rows.length)return
  const published=win.published()
  const pending=win.rows.filter(x=>x.number>published.at(-1).number)
- return {pendingSeconds:Math.round(pending.reduce((n,x)=>n+x.duration,0)),edgeRecoveredAt:win.edgeRecoveredAt,switches:win.switchCount||0,levels:win.levels?.map(l=>l.height)||[],seconds:Math.round(published.reduce((n,x)=>n+x.duration,0)),standby:win.spare.length,
+ return {costPercent:win.pace?Math.round(win.pace.cost*100):undefined,stressed:win.pace?.stressed,pendingSeconds:Math.round(pending.reduce((n,x)=>n+x.duration,0)),edgeRecoveredAt:win.edgeRecoveredAt,switches:win.switchCount||0,levels:win.levels?.map(l=>l.height)||[],seconds:Math.round(published.reduce((n,x)=>n+x.duration,0)),standby:win.spare.length,
   switchedAt:win.switchedAt,gapMs:win.jump}
 }
 async function loadNative(row,level,send=request){
@@ -384,7 +401,11 @@ async function loadNative(row,level,send=request){
  const list=parseMedia((await readText(response)).trim(),new URL(response.url||level.url))
  const next=corresponding(row,list)
  if(!next)throw Error('unaligned')
- return download(next,response.edge?{...source,edge:response.edge}:source,signal,send)
+ const dated=Number.isFinite(row.date)&&Number.isFinite(next.date)
+ if(!dated&&!row.data)throw Error('unknown timeline')
+ const data=await download(next,response.edge?{...source,edge:response.edge}:source,signal,send)
+ if(!dated&&!synchronized(row.data,data))throw Error('PTS mismatch')
+ return data
 }
 export async function bufferPart(path,pools,allow,r){
  const m=path.match(/^\/buffer\/([a-f0-9-]+)(?:\/(\d{2,4}))?\.(ts|vtt)$/)

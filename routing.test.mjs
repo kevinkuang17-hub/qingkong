@@ -14,7 +14,7 @@ test('block private addresses and implicit CDN access',()=>{
  assert.throws(()=>validate({...source,id:'subscription'}))
 })
 test('probe HTTP channel with HTTPS CDN and report failure reason',async()=>{
- const send=async url=>url.pathname.endsWith('.ts')?new Response(new Uint8Array(1880)):new Response('#EXTM3U\n#EXTINF:4,\nhttps://cdn.example/seg.ts')
+ const send=async url=>url.pathname.endsWith('.ts')?new Response(Buffer.alloc(1880,71)):new Response('#EXTM3U\n#EXTINF:4,\nhttps://cdn.example/seg.ts')
  const result=await measure(source,send)
  assert.ok(result.ok&&result.kbps>0)
  assert.equal((await measure({...source,origins:[]},send)).reason,'CDN 未授权')
@@ -45,7 +45,7 @@ test('media redirects require provider-specific approval and resolve relative se
  let location=media+'/live/index.m3u8?key=private'
  t.mock.method(http,'get',(u,opts,cb)=>{
   seen.push(u.pathname)
-  const res=Readable.from([u.pathname.endsWith('.ts')?Buffer.alloc(188):Buffer.from('#EXTM3U\n#EXTINF:5,\npart.ts')])
+  const res=Readable.from([u.pathname.endsWith('.ts')?Buffer.alloc(564,71):Buffer.from('#EXTM3U\n#EXTINF:5,\npart.ts')])
   res.statusCode=u.origin===origin?302:200
   res.headers=res.statusCode===302?{location}:{}
   cb(res)
@@ -87,7 +87,7 @@ test('retry recent playback, recover delayed segments and unsupported ranges',as
   if(url.pathname.endsWith('m3u8'))return new Response('#EXTM3U\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts')
   if(url.pathname==='/b.ts')throw Error('HTTP 404')
   if(options.headers?.Range)throw Error('HTTP 416')
-  return new Response(new Uint8Array(188))
+  return new Response(Buffer.alloc(564,71))
  })
  assert.equal(result.ok,true)
  assert.equal(n,5)
@@ -110,7 +110,7 @@ test('approved CCTV directory can rotate safely without a seed, rejects placehol
  const seen=[]
  t.mock.method(http,'get',(u,opts,cb)=>{
   seen.push(u.pathname)
-  const res=Readable.from([u.pathname.endsWith('.ts')?Buffer.alloc(188):Buffer.from('#EXTM3U\n#EXTINF:5,\ncctv2md/part.ts')])
+  const res=Readable.from([u.pathname.endsWith('.ts')?Buffer.alloc(564,71):Buffer.from('#EXTM3U\n#EXTINF:5,\ncctv2md/part.ts')])
   res.statusCode=u.origin===origin?302:200
   res.headers=res.statusCode===302?{location:redirects.shift()||cdn+path}:{}
   cb(res)

@@ -1,3 +1,4 @@
+import {mediaKind} from './media.mjs'
 import {variants} from './quality.mjs'
 import {expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
@@ -5,15 +6,18 @@ import {createHash,randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
 import {feeds} from './feeds.mjs'
 import {entries,providers} from './management.mjs'
-import {request,checkTarget,readText} from './network.mjs'
+import {request,checkTarget,readText,contradicts} from './network.mjs'
 
 // Signed playlist addresses never enter JSON reports or public status.
+const delivery=Symbol('media endpoint')
 const verified=Symbol('verified playlist'),progress=Symbol('live progress')
 export function trackProgress(result,previous,now=Date.now()){
  const mark=result[progress],old=previous?.[progress]
  if(!mark)return result
+ mark.sameSince=old?.sample===mark.sample?old.sameSince:now
+ if(mark.sample&&now-mark.sameSince>=mark.window)return {ok:false,reason:'直播分片重复',[progress]:mark}
  mark.since=old?.value===mark.value?old.since:now
- if(now-mark.since>=mark.window)return {ok:false,reason:'直播清单停止更新',[progress]:mark}
+ if(now-mark.since>=mark.window&&mark.sequenceKnown)return {ok:false,reason:'直播清单停止更新',[progress]:mark}
  return result
 }
 export const poolsById=new Map()
@@ -44,11 +48,13 @@ export async function measure(s,send=request,child=null){
  let url=new URL(child?.url||s.url),entry=child?.entry
  try{
   for(let i=child?.depth||0;i<3;i++){
+   if(contradicts(s.channelId,url))throw Error('mismatch')
    stage=i?'画质清单':'入口清单'
    const response=await send(url,{signal,own:s.own,source:s})
    if(!i&&!s.own&&response.url&&response.url!==s.url)entry={url:response.url,edge:response.edge,expires:Date.now()+45000}
    if(response.edge)s={...s,edge:response.edge}
    if(response.url)url=new URL(response.url)
+   if(contradicts(s.channelId,url))throw Error('mismatch')
    const body=(await readText(response)).trim()
    if(!body.startsWith('#EXTM3U')){
     if(/not available in your (area|region|country)|地区限制|区域限制/i.test(body))throw Error('region')
@@ -90,25 +96,33 @@ export async function measure(s,send=request,child=null){
    try{res=await sample(url)}
    catch(e){
     if(refs.length<2||!/^HTTP (404|410|502|503|504)$/.test(e.message))throw e
-    res=await sample(new URL(refs.at(-2),response.url||base))
+    url=new URL(refs.at(-2),response.url||base)
+    res=await sample(url)
     repair='最新分片暂缺，前一片可达'
    }
    const type=res.headers.get('content-type')||''
    let size=0
+   const chunks=[]
    for await(const chunk of res.body){
-    if(!size&&(/text\/html|application\/json/i.test(type)||/^\s*</.test(Buffer.from(chunk).toString('utf8',0,20))))throw Error('segment')
-    size+=chunk.length
+    const data=chunk.subarray(0,65536-size)
+    chunks.push(data)
+    size+=data.length
     if(size>=65536)break
    }
-   if(size<188)throw Error('segment')
+   const sampleBytes=Buffer.concat(chunks)
+   const format=mediaKind(sampleBytes,body,type)
+   const address=new URL(res.url||url)
+   const endpoint={host:address.hostname,playlist:base.href,segment:address.href}
+   const sampleHash=size>=4096?createHash('sha256').update(sampleBytes).digest('hex'):null
    const ms=Math.max(1,Math.round(performance.now()-start))
    const sequence=body.match(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m)?.[1]
    const target=Number(body.match(/^#EXT-X-TARGETDURATION:(\d+)/m)?.[1]||10)
-   const mark=sequence&&!body.includes('#EXT-X-ENDLIST')?{
+   const mark=!body.includes('#EXT-X-ENDLIST')?{
+    sample:sampleHash,sequenceKnown:!!sequence,
     value:createHash('sha256').update(sequence+' '+new URL(refs.at(-1),base).pathname).digest('hex'),
     window:Math.max(75000,Math.min(300000,target*5000))
    }:undefined
-   return {ok:true,ms,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
+   return {ok:true,ms,format,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
   }
   throw Error('format')
  }catch(e){return {ok:false,reason:reason(e),stage,...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
@@ -144,7 +158,17 @@ export function fail(id,source){
 }
 function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.autoEdge,s.key])}
 export function routeCost(result){
- return (result.ms||0)+(result.penalty||0)*1200
+ return (result.avgMs||result.ms||0)+(result.penalty||0)*1200
+}
+export function uniqueRoutes(lines){
+ const playlists=new Set(),segments=new Set()
+ return lines.filter(({result})=>{
+  const edge=result[delivery]
+  if(!edge)return true
+  const duplicate=playlists.has(edge.playlist)||segments.has(edge.segment)
+  playlists.add(edge.playlist);segments.add(edge.segment)
+  return !duplicate
+ })
 }
 export function choose(lines){
  return lines.filter(l=>l.result.ok&&valid(l.source)).sort((a,b)=>a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))[0]
@@ -152,11 +176,18 @@ export function choose(lines){
 export function stableChoice(checked,old,force=false){
  const current=old&&checked.find(x=>x.result.ok&&valid(x.source)&&fingerprint(x.source)===fingerprint(old))
  if(force&&current){
-  const backup=choose(checked.filter(x=>x!==current))
+  const backup=choose(uniqueRoutes([current,...checked.filter(x=>x!==current&&x.result.ok&&valid(x.source))]).slice(1))
   if(backup){current.result.streak=0;return backup}
  }
  const best=choose(checked)
- if(current&&(current.source.priority===best.source.priority||(best.result.streak||0)<2))return current
+ if(current&&current!==best){
+  if(!best)return current
+  if((best.result.streak||0)<2)return current
+  if(current.source.priority===best.source.priority){
+   const oldCost=routeCost(current.result),gain=oldCost-routeCost(best.result)
+   if((best.result.streak||0)<3||gain<Math.max(600,oldCost*0.35))return current
+  }
+ }
  return best
 }
 // Retain one different, recently verified delivery node under the same policy.
@@ -190,6 +221,7 @@ async function probe(id,lines,keep){
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
    const next=await recover(s,last)
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
+   result.avgMs=result.ok?Math.round((checks.get(key)?.avgMs||result.ms)*0.7+result.ms*0.3):checks.get(key)?.avgMs
    result.streak=result.ok?streak+1:0
    result.penalty=Math.min(6,penalty*0.7+(result.ok?0:2))
    checks.set(key,result)
@@ -214,10 +246,11 @@ async function probe(id,lines,keep){
    checks.set(id+fingerprint(s),x.result)
   }
  }
- pool.ready=checked.filter(x=>x.result.ok&&valid(x.source))
-  .sort((a,b)=>a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
-  .map(x=>({...x.source,entry:x.result[verified],preferred:x.result.preferred}))
  const best=stableChoice(checked,old,force)
+ const healthy=checked.filter(x=>x.result.ok&&valid(x.source))
+  .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
+ pool.ready=uniqueRoutes(healthy)
+  .map(x=>({...x.source,entry:x.result[verified],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
  const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
@@ -225,7 +258,7 @@ async function probe(id,lines,keep){
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
    version:!force&&config[id]&&fingerprint(config[id])===fingerprint(source)?details[id]?.version||randomUUID():randomUUID()})
   const reserveEdge=recentEdge(old,source,result[verified])
-  config[id]={...source,entry:result[verified],preferred:result.preferred,reserveEdge}
+  config[id]={...source,entry:result[verified],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
   if(reserveEdge)row.recentEdge=true
  }else if(active.length){
   if(active.some(s=>s.key==='directory'))expedite()
@@ -243,6 +276,9 @@ async function probe(id,lines,keep){
  }else delete config[id]
  if(best&&old&&fingerprint(best.source)!==fingerprint(old)){row.state='fallback';row.reason='已自动切换可用线路'}
  row.healthy=pool.ready.length
+ row.duplicates=healthy.length-row.healthy
+ row.mediaHosts=new Set(pool.ready.map(x=>x.mediaHost||new URL(x.url).hostname)).size
+ if(best)row.format=best.result.format
  if(row.healthy===1&&active.some(s=>s.key==='directory'))expedite()
  if(checked.length>1)row.lines=checked.map(({result},i)=>'线路 '+(i+1)+' '+(result.ok?result.repair||'可达':(result.stage||'')+result.reason))
  if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
@@ -300,7 +336,7 @@ async function poll(){
    for(const [id,line] of Object.entries(map)){
     if(!pools[id])continue
     const {alternates=[],...head}=line
-    for(const item of [head,...alternates])pools[id].push({priority,key,...item})
+    for(const item of [head,...alternates])pools[id].push({priority,key,...item,channelId:id})
    }
   }
   add(feeds(ownOrigin),0,'local-feed')

@@ -19,7 +19,7 @@ test('backup holds until two successful primary checks, player errors cause fail
  assert.equal(stableChoice([primary,backup],backup.source),primary)
 })
 test('live playlist frozen across checks, then recovers',async()=>{
- const probe=n=>measure(source,async url=>url.pathname.endsWith('ts')?new Response(new Uint8Array(188)):new Response('#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+n+'\n#EXTINF:6,\na.ts?key=test'))
+ const probe=n=>measure(source,async url=>url.pathname.endsWith('ts')?new Response(Buffer.alloc(564,71)):new Response('#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+n+'\n#EXTINF:6,\na.ts?key=test'))
  const first=trackProgress(await probe(100),null,1000)
  const stalled=trackProgress(await probe(100),first,90000)
  assert.equal(stalled.ok,false)

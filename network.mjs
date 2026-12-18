@@ -25,6 +25,12 @@ function lookup(name,opts,done){
 // Only the original directory entry can delegate a channel to a rotating edge.
 // Never persist a newly seen host or extend trust to unrelated requests.
 const channel=p=>p.match(/^\/live\/(cctv\d{1,2})(?:hd|md|sd)?\.m3u8$/i)?.[1]?.toLowerCase()
+// Only treat explicit CCTV playlist paths as identity evidence.
+export function contradicts(id,url){
+ if(!/^cctv\d+$/.test(id))return false
+ const declared=channel(url.pathname)
+ return /\/mkt\.m3u8$/i.test(url.pathname)||!!declared&&declared!==id
+}
 export function autoEligible(root,id){
  return isIP(root.hostname)===4&&root.protocol==='http:'&&root.port==='82'&&channel(root.pathname)===id&&!!id
 }
@@ -53,6 +59,7 @@ export function permitted(s,u){
 }
 export function checkTarget(source,target){
  if(!source.own)external(target)
+ if(contradicts(source.channelId,target))throw Error('mismatch')
  if(!permitted(source,target))throw Object.assign(Error('cdn'),{needed:target.origin})
  return target
 }
@@ -65,8 +72,8 @@ export async function request(value,{signal,headers={},own=false,source}={}){
    if(!result.location)return {...result,edge:source.edge}
    const next=external(new URL(result.location,url))
    if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
-   const id=channel(new URL(source.url).pathname)
-   if(id&&(/\/mkt\.m3u8$/i.test(next.pathname)||channel(next.pathname)&&channel(next.pathname)!==id))throw Error('mismatch')
+   const id=source.channelId||channel(new URL(source.url).pathname)
+   if(contradicts(id,next))throw Error('mismatch')
    if(!hops&&url.href===source.url&&!permitted(source,next)){
     const edge=edgeScope(source,next)
     if(edge)source={...source,edge}
