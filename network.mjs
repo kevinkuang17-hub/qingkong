@@ -24,12 +24,16 @@ function lookup(name,opts,done){
 }
 // Only the original directory entry can delegate a channel to a rotating edge.
 // Never persist a newly seen host or extend trust to unrelated requests.
+const channel=p=>p.match(/^\/live\/(cctv\d{1,2})(?:hd|md|sd)?\.m3u8$/i)?.[1]?.toLowerCase()
+export function autoEligible(root,id){
+ return isIP(root.hostname)===4&&root.protocol==='http:'&&root.port==='82'&&channel(root.pathname)===id&&!!id
+}
 export function edgeScope(s,target){
  const root=new URL(s.url)
- if(!s.rotation||s.own||isIP(target.hostname)!==4||target.username||target.password)return
- const channel=p=>p.match(/^\/live\/(cctv\d{1,2})(?:hd|md|sd)?\.m3u8$/i)?.[1]?.toLowerCase()
+ if((!s.rotation&&!s.autoEdge)||s.own||isIP(target.hostname)!==4||target.username||target.password)return
  if(!channel(root.pathname)||channel(root.pathname)!==channel(target.pathname))return
- if(!s.rotation.some(v=>{
+ const automatic=s.autoEdge&&autoEligible(root,s.autoEdge)&&target.protocol===root.protocol&&target.port==='81'
+ if(!automatic&&!s.rotation?.some(v=>{
   const seed=new URL(v)
   return s.origins?.includes(v)&&isIP(seed.hostname)===4&&seed.protocol===target.protocol&&seed.port===target.port
  }))return
@@ -40,7 +44,7 @@ export function permitted(s,u){
  if(u.username||u.password)return false
  const root=new URL(s.url)
  if(s.own)return u.origin===root.origin&&u.pathname.startsWith(new URL('.',root).pathname)
- if(s.edge&&s.rotation){
+ if(s.edge&&(s.rotation||s.autoEdge)){
   const target=new URL(s.edge)
   if(edgeScope(s,target)&&u.origin===target.origin&&
    (u.pathname===target.pathname||u.pathname.startsWith(target.pathname.slice(0,-5)+'/')&&!/%|\\/.test(u.pathname)))return true
@@ -61,6 +65,8 @@ export async function request(value,{signal,headers={},own=false,source}={}){
    if(!result.location)return {...result,edge:source.edge}
    const next=external(new URL(result.location,url))
    if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
+   const id=channel(new URL(source.url).pathname)
+   if(id&&(/\/mkt\.m3u8$/i.test(next.pathname)||channel(next.pathname)&&channel(next.pathname)!==id))throw Error('mismatch')
    if(!hops&&url.href===source.url&&!permitted(source,next)){
     const edge=edgeScope(source,next)
     if(edge)source={...source,edge}
@@ -76,7 +82,7 @@ function getOnce(value,{signal,headers,own,follow}){
  const u=external(value)
  const client=u.protocol==='https:'?https:http
  return new Promise((resolve,reject)=>{
-  client.get(u,{lookup,signal,headers,agent:false,family:4},res=>{
+  client.get(u,{lookup,signal,headers,agent:false,autoSelectFamily:true,autoSelectFamilyAttemptTimeout:500},res=>{
    const status=res.statusCode
    if([301,302,303,307,308].includes(status)&&res.headers.location){
     res.destroy()

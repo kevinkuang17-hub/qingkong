@@ -17,7 +17,7 @@ function availability(c){
  if(live.includes(c[0]))return '站内播放 ▶'
  if(state==='ready'&&health[c[0]]?.state==='offline'){
   const reason=health[c[0]].reason
-  return reason==='CDN 未授权'?'分发地址待确认':reason==='上游地区限制'?reason:(reason||'检测失败')+' · 自动重试'
+  return reason==='CDN 未授权'?'新分发地址需授权':reason==='上游地区限制'?'地区受限 · 暂无可用备用':reason==='上游跳转与频道不符'?'线路异常 · 自动重试':(reason||'检测失败')+' · 自动重试'
  }
  if(state==='ready')return (health[c[0]]?.state==='empty'?health[c[0]]?.reason:labels[health[c[0]]?.state])||'待接入'
  return {loading:'查询中',error:'状态未知',ready:'待接入'}[state]

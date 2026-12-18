@@ -17,7 +17,14 @@ export function variants(body,base,source){
    if(!current||current.bandwidth>bandwidth)levels.set(height,{height,width,bandwidth,url,avc:!attrs.includes('CODECS=')||/avc[13]/i.test(attrs)})
   }catch{}
  }
+ // Identical media URIs cannot provide distinct renditions or redundancy.
+ const seen=new Set()
  return [...levels.values()].sort((a,b)=>Number(b.avc)-Number(a.avc)||b.height-a.height)
+  .filter(x=>{
+   if(seen.has(x.url.href))return false
+   seen.add(x.url.href)
+   return true
+  })
 }
 export function corresponding(part,list){
  return list.find(x=>{

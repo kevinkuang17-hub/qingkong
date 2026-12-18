@@ -1,4 +1,5 @@
 import {extra} from './directory.mjs'
+import {autoEligible} from './network.mjs'
 import fs from 'node:fs'
 import {matchMeta,parse} from './sources.mjs'
 
@@ -136,6 +137,7 @@ export function matchProviders(items,rule,now=Date.now()){
   const url=new URL(item.url)
   if(!allowed.has(url.origin))continue
   const line={url:url.href,until:rule.until}
+  if(rule.autoEdges!==false&&autoEligible(url,item.id))line.autoEdge=item.id
   if(rule.rotation?.[url.origin]?.length)line.rotation=rule.rotation[url.origin]
   if(rule.cdns?.[url.origin]?.length)line.origins=rule.cdns[url.origin]
   const head=map[item.id]

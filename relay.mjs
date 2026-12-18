@@ -32,7 +32,7 @@ function caption(part){
  translating=task
  return task
 }
-function fingerprint(s){return JSON.stringify([s.url,s.origins,s.rotation,s.key,s.own])}
+function fingerprint(s){return JSON.stringify([s.url,s.origins,s.rotation,s.autoEdge,s.key,s.own])}
 function allowed(pool,key){
  return pool?.allowed.some(s=>Date.parse(s.until)>Date.now()&&fingerprint(s)===key)
 }

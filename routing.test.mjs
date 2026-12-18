@@ -96,3 +96,57 @@ test('retry recent playback, recover delayed segments and unsupported ranges',as
  assert.equal((await recover(source,true,async()=>{count++;return new Response('the content is not available in your area')})).reason,'上游地区限制')
  assert.equal(count,1)
 })
+
+test('approved CCTV directory can rotate safely without a seed, rejects placeholder and wrong channel',async t=>{
+ const {matchProviders}=await import('./auto.mjs')
+ const {recover}=await import('./monitor.mjs')
+ const http=(await import('node:http')).default
+ const {Readable}=await import('node:stream')
+ const origin='http://8.8.8.8:82',cdn='http://8.8.4.4:81'
+ const item={id:'cctv2',url:origin+'/live/cctv2hd.m3u8'}
+ const line=(opts={})=>matchProviders([item],{origins:[origin],until,...opts}).cctv2
+ const path='/live/cctv2md.m3u8'
+ let redirects=[]
+ const seen=[]
+ t.mock.method(http,'get',(u,opts,cb)=>{
+  seen.push(u.pathname)
+  const res=Readable.from([u.pathname.endsWith('.ts')?Buffer.alloc(188):Buffer.from('#EXTM3U\n#EXTINF:5,\ncctv2md/part.ts')])
+  res.statusCode=u.origin===origin?302:200
+  res.headers=res.statusCode===302?{location:redirects.shift()||cdn+path}:{}
+  cb(res)
+  return res
+ })
+ assert.equal(line({origins:[]}),undefined)
+ assert.equal(line({until:'2000-01-01'}),undefined)
+ assert.equal((await measure(line({autoEdges:false}))).reason,'CDN 未授权')
+ redirects=[cdn+'/applive/mkt.m3u8']
+ const good=await recover(line())
+ assert.equal(good.ok,true)
+ assert.equal(seen.at(-1),'/live/cctv2md/part.ts')
+ assert.equal(seen.includes('/applive/mkt.m3u8'),false)
+ for(const wrong of ['/live/cctv3hd.m3u8','/applive/mkt.m3u8']){
+  redirects=[cdn+wrong]
+  assert.equal((await measure(line({cdns:{[origin]:[cdn]}}))).reason,'上游跳转与频道不符')
+ }
+ redirects=['http://127.0.0.1:81'+path]
+ assert.equal((await measure(line())).reason,'禁止访问内网')
+ redirects=['http://8.8.4.4:80'+path]
+ assert.equal((await measure(line())).reason,'CDN 未授权')
+ redirects=[cdn+'/applive/mkt.m3u8']
+ const entry={url:cdn+path,edge:cdn+path,expires:Date.now()-5000}
+ const restored=await recover(line(),{entry})
+ assert.match(restored.repair,/原节点复测通过/)
+ assert.ok(!JSON.stringify(restored).includes(cdn))
+})
+test('duplicate quality URLs only probed once, identify segment timeout',async()=>{
+ const master='#EXTM3U\n'+[1080,720,480].map(h=>'#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1920x'+h+'\nsame.m3u8').join('\n')
+ let calls=0
+ const result=await measure(source,async u=>{
+  calls++
+  if(u.pathname==='/part.ts')throw new DOMException('timeout','TimeoutError')
+  return new Response(u.pathname==='/same.m3u8'?'#EXTM3U\n#EXTINF:4,\npart.ts':master)
+ })
+ assert.equal(calls,3)
+ assert.equal(result.reason,'连接超时')
+ assert.equal(result.stage,'视频分片')
+})

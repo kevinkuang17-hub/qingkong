@@ -16,6 +16,7 @@ export function saveProviders(change){
  if(change.origins.length&&!(Date.parse(change.until)>Date.now()))throw Error()
  const rule={origins:[...new Set(change.origins)],until:change.origins.length?new Date(change.until).toISOString():null}
  rule.cdns={}
+ rule.autoEdges=(change.autoEdges??existing.autoEdges)!==false
  rule.rotation={}
  for(const origin of rule.origins){
   const list=(change.cdns??existing.cdns)?.[origin]??[]

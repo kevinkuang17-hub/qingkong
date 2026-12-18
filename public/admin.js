@@ -51,6 +51,7 @@ function providers(data,status){
  const needed=(data.report.directory?.lines||[]).filter(x=>x.needed).map(x=>[x.provider,x.needed])
  const stamp=JSON.stringify([rule,data.candidates,needed])
  if(dirty||stamp===current)return
+ el('autoEdges').checked=rule.autoEdges!==false
  current=stamp
  grouped=new Map(rule.origins.map(v=>[v,[]]))
  for(const entry of data.candidates){
@@ -105,7 +106,7 @@ el('batch').onsubmit=e=>{
  for(const box of el('cdnChoices').querySelectorAll('input[data-provider]:checked'))(cdns[box.dataset.provider]??=[]).push(box.value)
  for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked'))(rotation[box.dataset.rotate]??=[]).push(box.value)
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
- update({action:'providers',origins,cdns,rotation,until:origins.length?new Date(el('expires').value).toISOString():null})
+ update({action:'providers',origins,cdns,rotation,autoEdges:el('autoEdges').checked,until:origins.length?new Date(el('expires').value).toISOString():null})
 }
 el('address').value=location.origin+'/live.m3u'
 el('copy').onclick=async()=>{
