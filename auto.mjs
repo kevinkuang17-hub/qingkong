@@ -71,13 +71,30 @@ export async function discover(get){
  }finally{fetching=false}
 }
 
+// Never mutate cached file records or transfer one URL's grant to another.
+function merge(out,id,line){
+ const {alternates=[],...first}=line
+ const existing=out[id]
+ const all=[first,...alternates,...(existing?[existing,...existing.alternates||[]]:[])]
+ const unique=new Map()
+ for(const {url,until} of all){
+  if(Date.parse(until)>Date.now()&&!unique.has(url))unique.set(url,{url,until})
+ }
+ const [head,...rest]=[...unique.values()].slice(0,6)
+ if(head)out[id]=rest.length?{...head,alternates:rest}:head
+}
 export function approved(items,rules,now=Date.now()){
  const out={}
  for(const {id,url,safe} of items.filter(x=>x.safe).sort((a,b)=>b.height-a.height)){
   const rule=rules[id]
-  if(!safe||out[id]||!rule||!(Date.parse(rule.until)>now)||!Array.isArray(rule.prefixes))continue
+  if(!safe||!rule||!(Date.parse(rule.until)>now)||!Array.isArray(rule.prefixes))continue
   if(rule.prefixes.some(prefix=>typeof prefix==='string'&&prefix.endsWith('/')&&url.href.startsWith(prefix))){
-   out[id]={url:url.href,until:rule.until}
+   const head=out[id]
+   const line={url:url.href,until:rule.until}
+   if(!head)out[id]=line
+   else if(head.url!==line.url&&(head.alternates?.length||0)<5&&!head.alternates?.some(x=>x.url===line.url)){
+    (head.alternates??=[]).push(line)
+   }
   }
  }
  return out
@@ -112,7 +129,7 @@ export function automatic(){
     inbox.set(file,{stamp,out:data.out})
    }
   }catch{stats.errors++}
-  Object.assign(out,inbox.get(file)?.out)
+  for(const [id,line] of Object.entries(inbox.get(file)?.out||{}))merge(out,id,line)
  }
  stats.files=inbox.size
  return out

@@ -144,7 +144,7 @@ async function refresh(){
    const item=health[playing]
    if(item?.state!=='offline')offlineSince=0
    else offlineSince||=Date.now()
-   const draining=offlineSince&&Date.now()-offlineSince<35000&&player&&!player.paused&&(player.readyState>=3||item?.continuous)
+   const draining=offlineSince&&player&&!player.paused&&(item?.continuous||Date.now()-offlineSince<50000&&player.readyState>=3)
    if(!live.includes(playing)&&player&&!draining){
     stop()
     hero.innerHTML='<div class="poster"><h1>'+channels.find(c=>c[0]===playing)[2]+'</h1><p>直播源暂不可用，恢复后自动重连。</p><button id="close">关闭</button></div>'

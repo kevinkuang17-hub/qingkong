@@ -118,12 +118,13 @@ export async function recover(source,previous,send=request){
  if(result.ok||!valid(source)||(!previous&&result.reason!=='上游跳转与频道不符')||!['上游跳转与频道不符','连接超时','连接或配置异常','HTTP 502','HTTP 503','HTTP 504','CDN 未授权','无效 HLS 清单','分片无效'].includes(result.reason))return result
  // A directory may hand out a different edge on every lookup. Test the
  // last verified entry against today's policy before dropping a live stream.
- const entry=previous?.entry
- if(entry&&entry.expires>Date.now()-90000&&['连接超时','上游跳转与频道不符','CDN 未授权','HTTP 502','HTTP 503','HTTP 504','连接或配置异常'].includes(result.reason)){
+ for(const entry of [previous?.entry,previous?.reserveEdge]){
+  if(!entry||entry.expires<=Date.now()-90000||!valid(source))continue
+  if(entry===previous.reserveEdge&&entry.expires<=Date.now())continue
   const pinned=await measure(source,(url,options)=>send(url.href===source.url?new URL(entry.url):url,{
    ...options,source:entry.edge?{...source,edge:entry.edge}:source
   }))
-  if(pinned.reason==='上游地区限制')return pinned
+  if(['上游地区限制','上游访问受限'].includes(pinned.reason))return pinned
   if(pinned.ok)return {...pinned,[verified]:{...entry,...pinned[verified],expires:Date.now()+45000},repair:'新节点异常，原节点复测通过'}
  }
  if(!valid(source)||result.reason==='连接超时')return result
@@ -158,6 +159,12 @@ export function stableChoice(checked,old,force=false){
  if(current&&(current.source.priority===best.source.priority||(best.result.streak||0)<2))return current
  return best
 }
+// Retain one different, recently verified delivery node under the same policy.
+export function recentEdge(previous,source,entry){
+ if(!entry||!previous||fingerprint(previous)!==fingerprint(source)||!valid(source))return
+ return [previous.entry,previous.reserveEdge].find(e=>e&&e.expires>Date.now()&&
+  new URL(e.url).hostname!==new URL(entry.url).hostname)
+}
 async function probe(id,lines,keep){
  const old=config[id],before=details[id]||{}
  if(old&&!lines.some(s=>valid(s)&&s.key===old.key))delete config[id]
@@ -175,7 +182,10 @@ async function probe(id,lines,keep){
   const key=id+fingerprint(s)
   keep.add(key)
   let result=checks.get(key)
-  if(!result||Date.now()-result.checked>=(result.ok?30000:result.reason==='上游地区限制'?300000:15000)||force&&result.reason!=='上游地区限制'){
+  const restricted=['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result?.reason)
+  const solo=active.length===1||before.healthy===1
+  const interval=restricted?300000:result?.ok?(solo&&result[verified]?15000:30000):15000
+  if(!result||Date.now()-result.checked>=interval||force&&!restricted){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
    const next=await recover(s,last)
@@ -214,11 +224,14 @@ async function probe(id,lines,keep){
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
    version:!force&&config[id]&&fingerprint(config[id])===fingerprint(source)?details[id]?.version||randomUUID():randomUUID()})
-  config[id]={...source,entry:result[verified],preferred:result.preferred}
+  const reserveEdge=recentEdge(old,source,result[verified])
+  config[id]={...source,entry:result[verified],preferred:result.preferred,reserveEdge}
+  if(reserveEdge)row.recentEdge=true
  }else if(active.length){
   if(active.some(s=>s.key==='directory'))expedite()
   row.state='offline'
   const failure=(checked.find(x=>x.result.needed)||checked[0]).result
+  pool.restricted=checked.every(x=>['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(x.result.reason))
   row.reason=failure.reason
   if(failure.reason==='连接超时'&&failure.stage)row.reason=failure.stage+'连接超时'
   // Keep a working URL while its provider rotates to an invalid replacement.
@@ -230,6 +243,7 @@ async function probe(id,lines,keep){
  }else delete config[id]
  if(best&&old&&fingerprint(best.source)!==fingerprint(old)){row.state='fallback';row.reason='已自动切换可用线路'}
  row.healthy=pool.ready.length
+ if(row.healthy===1&&active.some(s=>s.key==='directory'))expedite()
  if(checked.length>1)row.lines=checked.map(({result},i)=>'线路 '+(i+1)+' '+(result.ok?result.repair||'可达':(result.stage||'')+result.reason))
  if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
  details[id]=row

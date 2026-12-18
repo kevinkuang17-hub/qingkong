@@ -74,3 +74,96 @@ test('short single-feed outage reuses the current playlist and catches up in seq
  assert.deepEqual(win.rows.map(r=>r.seq),[40,41,42,43,44])
  win.clear()
 })
+
+test('single origin releases real reserve on a clock, never repeats or holds recovery',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:100000})
+ const w=new Window('gdnews')
+ const playlist=n=>'#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:'+n+'\n'+Array.from({length:8},(_,i)=>'#EXTINF:5,\n'+(n+i)+'.ts').join('\n')
+ let seq=20
+ const send=async u=>new Response(u.pathname.endsWith('m3u8')?playlist(seq):Buffer.alloc(564,71))
+ await w.update([a],()=>true,send)
+ assert.equal(w.hold,15000)
+ assert.deepEqual(w.published().map(x=>x.seq),[20,21,22,23,24])
+ for(const expected of [25,26,27,27,27]){
+  t.mock.timers.tick(5000)
+  await assert.rejects(w.update([a],()=>true,async()=>{throw Error('offline')}))
+  assert.equal(w.published().at(-1).seq,expected)
+ }
+ seq=21
+ await w.update([a],()=>true,send)
+ assert.equal(w.published().at(-1).seq,28)
+ w.clear()
+})
+test('single source can use a previously verified delivery node, never after expiry',async()=>{
+ const w=new Window('gdnews')
+ const origin='https://other.example'
+ const line={...a,origins:[origin],reserveEdge:{url:origin+'/list.m3u8',expires:Date.now()+30000}}
+ const send=async u=>{
+  if(u.origin!==origin)throw Error('timeout')
+  return new Response(u.pathname.endsWith('m3u8')?content(40):Buffer.alloc(564,71))
+ }
+ await w.update([line],()=>true,send)
+ assert.ok(w.edgeRecoveredAt)
+ line.reserveEdge.expires=0
+ w.lastCheck=0
+ await assert.rejects(w.update([line],()=>true,send),/timeout/)
+ w.clear()
+})
+test('recover a sequence reset only with newer timestamps and keep valid prefix',async()=>{
+ const w=new Window('gdnews')
+ let n=100,date=0
+ const send=async u=>{
+  if(u.pathname==='/2.ts')throw Error('HTTP 503')
+  return new Response(u.pathname.endsWith('m3u8')?content(n).replace('#EXTINF:','#EXT-X-PROGRAM-DATE-TIME:'+new Date(date).toISOString()+'\n#EXTINF:'):Buffer.alloc(564,71))
+ }
+ await w.update([a],()=>true,send)
+ n=0;w.lastCheck=0
+ await w.update([a],()=>true,send)
+ assert.equal(w.rows.at(-1).seq,102)
+ date=15000;w.lastCheck=0
+ await w.update([a],()=>true,send)
+ assert.deepEqual(w.rows.map(x=>x.seq),[100,101,102,0,1])
+ assert.equal(w.rows[3].disc,true)
+ w.clear()
+})
+test('retry one missing segment before continuing at a marked gap',async()=>{
+ const w=new Window('gdnews')
+ let n=20
+ const send=async u=>{
+  if(u.pathname==='/23.ts')throw Error('HTTP 404')
+  return new Response(u.pathname.endsWith('m3u8')?content(n):Buffer.alloc(564,71))
+ }
+ await w.update([a],()=>true,send)
+ n=22;w.lastCheck=0
+ await assert.rejects(w.update([a],()=>true,send),/404/)
+ await w.update([a],()=>true,send)
+ assert.deepEqual(w.rows.map(r=>r.seq),[20,21,22,24])
+ assert.equal(w.rows.at(-1).disc,true)
+ w.clear()
+})
+test('cached HLS response does not wait for slow origin and stops on revocation',async t=>{
+ const {relay,continuous}=await import('./relay.mjs')
+ const https=(await import('node:https')).default
+ const {Readable}=await import('node:stream')
+ const pools=new Map([['testsingle',{allowed:[a],ready:[a]}]])
+ let slow=false,finish
+ t.mock.method(https,'get',(u,opts,cb)=>{
+  const stream=Readable.from([u.pathname.endsWith('m3u8')?Buffer.from(content(50)):Buffer.alloc(564,71)])
+  stream.statusCode=200;stream.headers={}
+  if(slow)finish=()=>cb(stream)
+  else cb(stream)
+  return stream
+ })
+ const start=await relay('testsingle','live',a,pools)
+ assert.match(start,/EXTINF/)
+ await new Promise(resolve=>setTimeout(resolve,1400))
+ slow=true
+ try{
+  const cached=await Promise.race([relay('testsingle','live',a,pools),new Promise(resolve=>setTimeout(()=>resolve('too slow'),250))])
+  assert.equal(typeof finish,'function')
+  assert.equal(cached,start)
+  pools.get('testsingle').allowed=[]
+  assert.equal(continuous('testsingle',pools),false)
+  assert.equal(await relay('testsingle','live',null,pools),undefined)
+ }finally{finish?.()}
+})

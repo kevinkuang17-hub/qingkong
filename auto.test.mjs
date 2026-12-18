@@ -35,3 +35,20 @@ test('auto load, replace, malformed file recovery and removal',async()=>{
   assert.deepEqual(automatic(),{})
  }finally{process.chdir(cwd);fs.rmSync(dir,{recursive:true})}
 })
+
+test('preserve distinct grants across files and remove only the deleted file',()=>{
+ const cwd=process.cwd(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'qingkong-multi-'))
+ try{
+  process.chdir(dir)
+  fs.mkdirSync('imports')
+  for(const name of ['a','b','c']){
+   const url='https://'+(name==='c'?'b':name)+'.example/live.m3u8'
+   fs.writeFileSync('imports/'+name+'.json',JSON.stringify({cctv1:{url,until}}))
+  }
+  const line=automatic().cctv1
+  assert.equal(line.alternates.length,1)
+  assert.match(line.alternates[0].url,/a\.example/)
+  fs.unlinkSync('imports/a.json')
+  assert.equal(automatic().cctv1.alternates,undefined)
+ }finally{process.chdir(cwd);fs.rmSync(dir,{recursive:true})}
+})

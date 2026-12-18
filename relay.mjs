@@ -68,7 +68,7 @@ async function pull(s,signal,send){
   let res
   try{res=await send(url,{source:s,own:s.own,signal})}
   catch(error){
-   if(signal.aborted)throw error
+   if(signal.aborted||['HTTP 451','HTTP 403','HTTP 401','blocked','cdn','downgrade'].includes(error.message))throw error
    if(!depth&&url.href!==original.url){
     s=original
     url=new URL(s.url)
@@ -85,6 +85,7 @@ async function pull(s,signal,send){
   if(res.edge)s={...s,edge:res.edge}
   const base=new URL(res.url||url)
   const body=(await readText(res)).trim()
+  if(/not available in your (area|region|country)|地区限制|区域限制/i.test(body))throw Error('region')
   if(!body.includes('#EXT-X-STREAM-INF:'))return {list:parseMedia(body,base),source:s,native,baseLevel}
   native=variants(body,base,s)
   if(!native.length)throw Error('external audio')
@@ -178,19 +179,25 @@ export class Window {
   let add=list.slice(-3)
   if(last){
    add=list.filter(x=>x.seq>last.seq).slice(0,4)
+   if(!add.length&&Number.isFinite(last.date)&&list.every(x=>Number.isFinite(x.date))){
+    // An encoder restart may reset sequence numbers. Require a newer clock.
+    add=list.filter(x=>x.date>=end(last)-150).slice(0,4)
+    if(add.length)add[0].disc=true
+   }
    if(!add.length&&Date.now()-this.updated>Math.max(6000,1.6*this.target*1000))throw Error('stalled')
   }else{
    // Start sufficiently far behind live for a short outage, without waiting
    // for a buffer to fill in real time.
    let seconds=0,count=0
-   for(const part of list.slice(-6).reverse()){
+   for(const part of list.slice(this.single?-9:-6).reverse()){
     seconds+=part.duration;count++
-    if(seconds>=24)break
+    if(seconds>=(this.single?36:24))break
    }
    add=list.slice(-Math.max(3,count))
   }
   if(add.some(x=>this.target&&Math.round(x.duration)>this.target))throw Error('long segment')
-  const batch=await Promise.all(add.map(async x=>{
+  for(const x of add)checkTarget(scoped,x.url)
+  const loaded=await Promise.allSettled(add.map(async x=>{
    const row={...x,native,baseLevel,scoped,origin:key}
    try{row.data=await download(x,scoped,signal,send)}
    catch(error){
@@ -201,18 +208,53 @@ export class Window {
    }
    return {...row,hash:mark(row.data)}
   }))
+  // Never lose a whole batch because the newest segment is not ready yet.
+  const batch=[]
+  for(const r of loaded){
+   if(r.status==='fulfilled')batch.push(r.value)
+   else if(batch.length)break
+   else if(loaded.at(-1)===r||!/^HTTP (404|410)$/.test(r.reason.message))throw r.reason
+   else if(last&&this.missing!==last.number){
+    // Retry a missing segment on the next poll before accepting a real gap.
+    this.missing=last.number
+    throw r.reason
+   }
+  }
   return batch
  }
  append(batch){
   if(!batch.length)return
   if(!this.target)this.target=Math.max(4,...batch.map(x=>Math.ceil(x.duration)))
+  // On long single-source playlists hold back up to 15s of real media.
+  // Publish on a clock even when origin requests stall. Never replay old rows.
+  const now=Date.now()
+  this.missing=undefined
+  if(!this.rows.length&&this.single){
+   let hold=0
+   for(const row of batch.slice(3).reverse()){
+    if(hold+row.duration>15)break
+    hold+=row.duration
+   }
+   this.hold=hold*1000
+  }
+  let due=now+(this.hold||0)
+  if(this.rows.length){
+   // Once the reserve drains, do not wait to rebuild it at the viewer's expense.
+   const tail=this.rows.at(-1)
+   const span=batch.reduce((n,x)=>n+x.duration*1000,0)
+   due=Math.max(tail.due,Math.min(due,tail.due+span))
+  }
+  for(const x of batch.slice().reverse()){
+   x.due=due
+   due-=x.duration*1000
+  }
   for(const x of batch){
    const last=this.rows.at(-1)
    const disc=!!last&&(x.disc||x.origin!==last.origin||x.seq!==last.seq+1)
    const row={...x,disc,key:randomUUID(),number:this.next++,id:this.id}
    this.rows.push(row);parts.set(row.key,row)
    if(this.translate)row.sub=caption(row)
-   while(this.rows.length>9||sizeOf(this.rows)>40*MB){
+   while(this.rows.length>(this.hold?14:9)||sizeOf(this.rows)>40*MB){
     const removed=this.rows.shift()
     if(removed.disc)this.skipped++
     release(removed);parts.delete(removed.key)
@@ -220,9 +262,16 @@ export class Window {
   }
   this.updated=Date.now()
  }
+ published(now=Date.now()){
+  const firstPending=this.rows.findIndex(row=>row.due>now)
+  // Under memory pressure prioritize a playable window over holding back.
+  const count=firstPending<0?this.rows.length:Math.max(3,firstPending)
+  this.visible=Math.max(this.visible||0,this.rows[Math.min(count,this.rows.length)-1]?.number||0)
+  return this.rows.filter(row=>row.number<=this.visible).slice(-6)
+ }
  manifest(sub=false,height=0){
-  const rows=this.rows.slice(-6)
-  const skipped=this.skipped+this.rows.slice(0,-rows.length).filter(x=>x.disc).length
+  const rows=this.published()
+  const skipped=this.skipped+this.rows.slice(0,this.rows.indexOf(rows[0])).filter(x=>x.disc).length
   const lines=['#EXTM3U','#EXT-X-VERSION:6','#EXT-X-TARGETDURATION:'+this.target,
    '#EXT-X-MEDIA-SEQUENCE:'+rows[0].number,'#EXT-X-DISCONTINUITY-SEQUENCE:'+skipped]
   const seconds=rows.reduce((n,x)=>n+x.duration,0)
@@ -246,6 +295,7 @@ export class Window {
    const standbys=order.slice(1).sort((a,b)=>rank(a)-rank(b))
    const backup=standbys[0]
    if(!primary)throw Error('offline')
+   this.single=!backup
    if(backup&&Date.now()-(this.lastWarm||0)>=Math.max(2000,this.target*500)){
     this.lastWarm=Date.now()
     this.warm(backup,send).catch(()=>{})
@@ -280,7 +330,17 @@ export class Window {
      return best
     })
     batch=await Promise.any([first,other])
-   }else batch=await first
+   }else{
+    try{batch=await first}
+    catch(error){
+     const edge=primary.reserveEdge
+     if(!edge||edge.expires<=Date.now()||Date.parse(primary.until)<=Date.now()||
+        ['region','HTTP 451','HTTP 401','HTTP 403','blocked','cdn','downgrade'].includes(error.message))throw error
+     const alternate={...primary,entry:edge}
+     batch=await attempt(alternate)
+     if(batch.length)this.edgeRecoveredAt=Date.now()
+    }
+   }
    if(!valid(batch))throw Error('revoked')
    if(batch.length&&current&&current!==batch[0].origin){
     this.ahead=this.spare.filter(x=>x.origin===batch[0].origin&&x.seq>batch.at(-1).seq)
@@ -306,12 +366,14 @@ setInterval(()=>{
 },10000).unref()
 export function continuous(id,pools){
  const win=sessions.get(id)
- return !!win?.rows.length&&Date.now()-win.updated<35000&&win.rows.every(row=>allowed(pools.get(id),row.origin))
+ return !!win?.rows.length&&Date.now()-win.updated<35000+(win.hold||0)&&win.rows.every(row=>allowed(pools.get(id),row.origin))
 }
 export function reserve(id){
  const win=sessions.get(id)
  if(!win?.rows.length)return
- return {switches:win.switchCount||0,levels:win.levels?.map(l=>l.height)||[],seconds:Math.round(win.rows.slice(-6).reduce((n,x)=>n+x.duration,0)),standby:win.spare.length,
+ const published=win.published()
+ const pending=win.rows.filter(x=>x.number>published.at(-1).number)
+ return {pendingSeconds:Math.round(pending.reduce((n,x)=>n+x.duration,0)),edgeRecoveredAt:win.edgeRecoveredAt,switches:win.switchCount||0,levels:win.levels?.map(l=>l.height)||[],seconds:Math.round(published.reduce((n,x)=>n+x.duration,0)),standby:win.spare.length,
   switchedAt:win.switchedAt,gapMs:win.jump}
 }
 async function loadNative(row,level,send=request){
@@ -355,21 +417,25 @@ export async function relay(id,mode,active,pools,height=0){
  win.touched=Date.now()
  const refresh=()=>{
   const pool=pools.get(id)
-  if(!pool||sessions.get(id)!==win)return
+  if(!pool||pool.restricted||sessions.get(id)!==win)return
   const primary=win.active
   const lines=[primary,...pool.ready.filter(x=>x.url!==primary.url)].filter(x=>allowed(pool,fingerprint(x)))
   return win.update(lines,batch=>sessions.get(id)===win&&batch.every(row=>allowed(pools.get(id),row.origin)))
  }
  if(active)win.active=active
+ if(pool?.restricted&&Date.now()-win.updated>=35000+(win.hold||0)){discard(win);return}
  if(!win.timer)win.timer=setInterval(()=>{
   if(Date.now()-win.touched<25000&&!win.loading&&Date.now()-win.updated>=Math.max(1500,win.target*450)){
    refresh()?.catch(()=>{})
   }
  },2000).unref()
  try{
-  await refresh()
+  const work=refresh()
+  // A slow upstream must not block HLS clients from reading the reserve.
+  if(win.rows.length&&Date.now()-win.updated<35000+(win.hold||0))work?.catch(()=>{})
+  else await work
  }catch{
-  if(!win.rows.length||Date.now()-win.updated>35000){
+  if(!win.rows.length||Date.now()-win.updated>=35000+(win.hold||0)){
    discard(win);cool.set(id,Date.now()+30000);return
   }
  }

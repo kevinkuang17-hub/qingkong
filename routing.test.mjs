@@ -150,3 +150,18 @@ test('duplicate quality URLs only probed once, identify segment timeout',async()
  assert.equal(result.reason,'连接超时')
  assert.equal(result.stage,'视频分片')
 })
+
+test('reserve node only survives identical grants and is not used on regional denial',async()=>{
+ const {recentEdge,recover}=await import('./monitor.mjs')
+ const entry={url:'https://cdn.example/live.m3u8',expires:Date.now()+45000}
+ const next={url:'https://next.example/live.m3u8',expires:entry.expires}
+ const line={...source,origins:['https://cdn.example','https://next.example']}
+ const old={...line,entry}
+ assert.equal(recentEdge(old,line,next),entry)
+ assert.equal(recentEdge(old,{...line,origins:[]},next),undefined)
+ assert.equal(recentEdge(old,line,entry),undefined)
+ let requests=0
+ const denied=await recover(line,{...old,reserveEdge:next},async()=>{requests++;return new Response('not available in your area')})
+ assert.equal(denied.reason,'上游地区限制')
+ assert.equal(requests,1)
+})
