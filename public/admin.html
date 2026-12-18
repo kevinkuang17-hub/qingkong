@@ -30,6 +30,8 @@
 <fieldset><legend>按目录自动接入</legend>
 <small>只选择有权转播其现有及后续来源的目录。保存一次后，服务器自动勾选新增来源，并在检测通过后接入。取消所有目录并保存即可关闭，手选来源继续保留。公开目录不代表具备转播权限，HTTP 明文可能被篡改。</small>
 <div id="scopes"></div>
+<label><input type="checkbox" id="channelEdges">自动验证所选目录的同频道分发节点</label>
+<small>仅在有分发授权时开启。允许央视公网 80 → 82、8181 → 88 及广东体育、珠江、翡翠、明珠的特定 HTTPS 路径。仅跟随入口首次跳转，不永久信任新域名。</small>
 <button type="button" id="offScopes">关闭目录自动接入</button>
 <small id="managed"></small>
 </fieldset>
@@ -37,7 +39,7 @@
 <button type="submit">保存自动匹配规则</button>
 <small id="saved"></small>
 <p id="coverage"></p>
-<small>下方可手动增减来源，取消勾选的自动来源将持续排除。新跨域分发地址仍需单独确认。</small><br>
+<small>下方可手动增减来源，取消勾选的自动来源将持续排除。规则以外的跨域分发地址仍需单独确认。</small><br>
 <button type="button" id="gaps">筛选缺台来源</button><button id="all" type="button">全选当前来源</button><button id="none" type="button">清空选择</button>
 <div id="providers"></div>
 <div id="cdnChoices"></div>
@@ -57,4 +59,4 @@
 <details><summary id="cTitle">公开目录候选</summary><p>已设置自动匹配的来源无需逐条填写。这里只用于查看候选和手动指定单条线路。</p><div id="candidates"></div></details>
 
 </main>
-<script src="/channels.js"></script><script src="/admin.js?v=312"></script></html>
+<script src="/channels.js"></script><script src="/admin.js?v=313"></script></html>

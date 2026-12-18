@@ -42,8 +42,8 @@ export async function ladder(row){
   try{
    const response=await fetch(hdURL+'/probe',{method:'POST',body:row.data,signal:AbortSignal.timeout(1500),redirect:'error'})
    if(response.ok){
-    const {height,width,codec_name}=await response.json()
-    if(codec_name==='hevc'&&height&&width){
+    const {height,width,codec_name,audio}=await response.json()
+    if((codec_name==='hevc'||audio==='mp2')&&height&&width){
      return sizes.filter(h=>h<=height&&h<=1080).reverse().map(h=>({
       height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h],compat:true
      }))

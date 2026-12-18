@@ -40,7 +40,7 @@ function reason(e){
  if(e.name==='AbortError'||e.name==='TimeoutError'||e.code==='ETIMEDOUT')return '连接超时'
  if(/CERT|TLS|SSL/.test(e.code||''))return '证书验证失败'
  if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '域名解析失败'
- return ({mismatch:'上游跳转与频道不符',region:'上游地区限制',redirect:'重定向次数过多',downgrade:'拒绝降级至 HTTP',blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
+ return ({expiredLink:'上游地址已失效',mismatch:'上游跳转与频道不符',region:'上游地区限制',redirect:'重定向次数过多',downgrade:'拒绝降级至 HTTP',blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
 }
 export async function measure(s,send=request,child=null){
  const signal=child?.signal||AbortSignal.timeout(12000)
@@ -161,7 +161,7 @@ export function fail(id,source){
  if(!source||!config[id]||fingerprint(config[id])!==fingerprint(source))return
  urgent.add(id)
 }
-function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.autoEdge,s.key])}
+function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.autoEdge,...(s.channelEdge?[s.channelEdge]:[]),s.key])}
 export function routeCost(result){
  return (result.avgMs||result.ms||0)+(result.penalty||0)*1200
 }
@@ -209,16 +209,30 @@ export function probeDelay(result,solo){
  if(result.ok)return solo&&result[verified]?15000:30000
  return Math.min(120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
 }
-async function probe(id,lines,keep){
+// Bound actual network work, not the number of channels with up-to-date policy.
+const running=new Map(),waiting=[]
+let probing=0
+async function limited(id,pool,fn){
+ if(probing>=12)await new Promise(resolve=>waiting.push(resolve))
+ else probing++
+ try{
+  if(poolsById.get(id)===pool)return await fn()
+ }finally{
+  if(waiting.length)waiting.shift()()
+  else probing--
+ }
+}
+async function probe(id,lines){
  const old=config[id],before=details[id]||{}
- if(old&&!lines.some(s=>valid(s)&&s.key===old.key))delete config[id]
+ const retained=s=>fingerprint(s)===fingerprint(old)||subCache.has(s.key)&&s.key===old.key&&JSON.stringify(s.origins)===JSON.stringify(old.origins)
+ if(old&&(!valid(old)||!lines.some(s=>valid(s)&&retained(s))))delete config[id]
  const active=lines.filter(valid)
  const previous=poolsById.get(id)?.ready||[]
  const pool={allowed:active,ready:previous.filter(x=>active.some(a=>fingerprint(a)===fingerprint(x)))}
  poolsById.set(id,pool)
  const force=urgent.delete(id)
  const checked=[]
- if(active.length&&!old&&!before.count)details[id]={state:'checking',count:active.length}
+ if(active.length&&!config[id]&&(old||before.count!==active.length||active.some(s=>!checks.has(id+fingerprint(s)))))details[id]={state:'checking',count:active.length}
  const score=s=>{
   if(s.url===old?.url)return -3
   const r=checks.get(id+fingerprint(s))
@@ -226,10 +240,9 @@ async function probe(id,lines,keep){
  }
  const queue=[...active].sort((a,b)=>score(a)-score(b))
  await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
- while(queue.length){
+ while(queue.length&&poolsById.get(id)===pool){
   const s=queue.shift()
   const key=id+fingerprint(s)
-  keep.add(key)
   let result=checks.get(key)
   const restricted=['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result?.reason)
   const solo=active.length===1||before.healthy===1
@@ -237,7 +250,8 @@ async function probe(id,lines,keep){
   if(!result||Date.now()-result.checked>=interval||force&&!restricted){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
-   const next=await recover(s,last)
+   const next=await limited(id,pool,()=>recover(s,last))
+   if(poolsById.get(id)!==pool)return
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
    result.failures=result.ok?0:(checks.get(key)?.failures||0)+1
    result.avgMs=result.ok?Math.round((checks.get(key)?.avgMs||result.ms)*0.7+result.ms*0.3):checks.get(key)?.avgMs
@@ -256,11 +270,14 @@ async function probe(id,lines,keep){
   }
  }
  }))
+ if(poolsById.get(id)!==pool)return
  checked.sort((a,b)=>active.indexOf(a.source)-active.indexOf(b.source))
  if(old&&!checked.some(x=>x.result.ok&&fingerprint(x.source)===fingerprint(old))){
   for(const x of checked)if(x.result.ok&&Date.now()-x.result.checked>4000){
    const s=x.source
-   x.result={...trackProgress(await measure(s),x.result),id,key:s.key,checked:Date.now()}
+   const fresh=await limited(id,pool,()=>measure(s))
+   if(poolsById.get(id)!==pool)return
+   x.result={...trackProgress(fresh,x.result),id,key:s.key,checked:Date.now()}
    x.result.streak=x.result.ok?1:0
    checks.set(id+fingerprint(s),x.result)
   }
@@ -288,10 +305,13 @@ async function probe(id,lines,keep){
   if(failure.reason==='连接超时'&&failure.stage)row.reason=failure.stage+'连接超时'
   // Keep a working URL while its provider rotates to an invalid replacement.
   const replacement=active.find(s=>old&&s.key===old.key&&s.url!==old.url&&s.key&&!s.own&&s.key!=='import'&&s.key!=='local'&&subCache.has(s.key))
-  if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await measure(old)).ok){
+  if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await limited(id,pool,()=>measure(old)))?.ok){
+   if(poolsById.get(id)!==pool)return
    old.until=new Date(Math.min(Date.parse(old.until),Date.parse(replacement.until))).toISOString()
+   config[id]=old
    row.state='fallback';row.version=before.version;row.reason='新地址异常，沿用旧源'
-  }else delete config[id]
+  }else if(poolsById.get(id)!==pool)return
+  else delete config[id]
  }else delete config[id]
  if(best&&old&&fingerprint(best.source)!==fingerprint(old)){row.state='fallback';row.reason='已自动切换可用线路'}
  row.healthy=pool.ready.length
@@ -377,9 +397,17 @@ async function poll(){
   }
   const priority=id=>urgent.has(id)?0:config[id]?1:!details[id]?.count?2:3
   const queue=[...ids].sort((a,b)=>priority(a)-priority(b)),keep=new Set()
-  await Promise.all(Array.from({length:6},async()=>{
-   while(queue.length){const id=queue.shift();await probe(id,pools[id],keep)}
-  }))
+  for(const id of queue){
+   const lines=pools[id]
+   for(const s of lines)if(valid(s))keep.add(id+fingerprint(s))
+   const stamp=JSON.stringify(lines.map(s=>[fingerprint(s),s.until,s.priority,valid(s)]))
+   if(running.get(id)?.stamp===stamp)continue
+   const job={stamp}
+   running.set(id,job)
+   probe(id,lines).catch(()=>{localError=true}).finally(()=>{
+    if(running.get(id)===job)running.delete(id)
+   })
+  }
   for(const key of checks.keys())if(!keep.has(key))checks.delete(key)
  }catch{localError=true}
  finally{busy=false}

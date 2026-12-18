@@ -211,6 +211,9 @@ export function matchProviders(items,rule,now=Date.now()){
  for(const item of [...diverse,...other]){
   const url=new URL(item.url)
   const line={url:url.href,until:rule.until}
+  if(rule.channelEdges===true&&item.directories?.some(k=>Object.hasOwn(directoryNames,k)&&rule.directories?.includes(k))){
+   line.channelEdge={id:item.id,excluded:rule.excluded||[]}
+  }
   if(rule.autoEdges!==false&&autoEligible(url,item.id))line.autoEdge=item.id
   if(rule.rotation?.[url.origin]?.length)line.rotation=rule.rotation[url.origin]
   if(rule.cdns?.[url.origin]?.length)line.origins=rule.cdns[url.origin]

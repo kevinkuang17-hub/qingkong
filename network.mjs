@@ -34,8 +34,32 @@ export function contradicts(id,url){
 export function autoEligible(root,id){
  return isIP(root.hostname)===4&&root.protocol==='http:'&&root.port==='82'&&channel(root.pathname)===id&&!!id
 }
+const codes=new Map([['gdsports',['gdty']],['gdzj',['gdzj']],['jade',['fct','fct2','fct4k']],['pearl',['mzt']]])
+function sameStation(root,target,id){
+ if(root.search)return false
+ if(/^cctv\d{1,2}$/.test(id)&&root.protocol==='http:'&&target.protocol==='http:'&&isIP(root.hostname)===4&&isIP(target.hostname)===4){
+  if(!root.port&&target.port==='82')return channel(root.pathname)===id&&channel(target.pathname)===id
+  return root.port==='8181'&&target.port==='88'&&root.pathname==='/720p/'+id+'.m3u8'&&target.pathname==='/applive/'+id+'.m3u8'
+ }
+ const code=target.pathname.match(/^\/163189\/([a-z0-9]+)\/?$/)?.[1]
+ return !root.port&&/^\/[A-Za-z0-9]{5}$/.test(root.pathname)&&target.protocol==='https:'&&!target.port&&
+  !isIP(target.hostname)&&target.hostname.includes('.')&&codes.get(id)?.includes(code)
+}
+function scopedPath(target,u){
+ if(u.pathname===target.pathname)return true
+ if(target.pathname.endsWith('.m3u8'))return u.pathname.startsWith(target.pathname.slice(0,-5)+'/')&&!/%|\\/.test(u.pathname)
+ const key=target.pathname.split('/')[2],params=u.searchParams
+ return u.pathname==='/api'&&params.size===2&&params.get('h')===key&&/^[A-Za-z0-9_.=-]{8,2048}$/.test(params.get('u')||'')
+}
 export function edgeScope(s,target){
  const root=new URL(s.url)
+ if(s.channelEdge&&!s.own){
+  if(s.channelEdge.excluded.includes(target.origin))return
+  if(sameStation(root,target,s.channelEdge.id)){
+   external(target)
+   return target.origin+target.pathname
+  }
+ }
  if((!s.rotation&&!s.autoEdge)||s.own||isIP(target.hostname)!==4||target.username||target.password)return
  if(!channel(root.pathname)||channel(root.pathname)!==channel(target.pathname))return
  const automatic=s.autoEdge&&autoEligible(root,s.autoEdge)&&target.protocol===root.protocol&&target.port==='81'
@@ -50,10 +74,9 @@ export function permitted(s,u){
  if(u.username||u.password)return false
  const root=new URL(s.url)
  if(s.own)return u.origin===root.origin&&u.pathname.startsWith(new URL('.',root).pathname)
- if(s.edge&&(s.rotation||s.autoEdge)){
+ if(s.edge&&(s.rotation||s.autoEdge||s.channelEdge)){
   const target=new URL(s.edge)
-  if(edgeScope(s,target)&&u.origin===target.origin&&
-   (u.pathname===target.pathname||u.pathname.startsWith(target.pathname.slice(0,-5)+'/')&&!/%|\\/.test(u.pathname)))return true
+  if(edgeScope(s,target)&&u.origin===target.origin&&scopedPath(target,u))return true
  }
  return u.origin===root.origin||!!s.origins?.includes(u.origin)
 }
@@ -74,6 +97,7 @@ export async function request(value,{signal,headers={},own=false,source}={}){
    if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
    const id=source.channelId||channel(new URL(source.url).pathname)
    if(contradicts(id,next))throw Error('mismatch')
+   if(!hops&&/\/expired\.html?$/i.test(next.pathname))throw Error('expiredLink')
    if(!hops&&url.href===source.url&&!permitted(source,next)){
     const edge=edgeScope(source,next)
     if(edge)source={...source,edge}
