@@ -8,7 +8,8 @@ const supplements={
  regional:'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u',
  localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u'
 }
-const regions=['cn','hk','mo','global',...Object.keys(supplements)]
+export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang'}
+const regions=Object.keys(directoryNames)
 const known=new Map([
  ...extra.map(([id,,,tag])=>[tag,id]),
  ...Array.from({length:17},(_,i)=>['CCTV'+(i+1)+'.cn','cctv'+(i+1)]),
@@ -80,7 +81,7 @@ export async function discover(get){
    const body=await get(url,AbortSignal.timeout(15000),global?8388608:2097152)
    const items=global?globalCatalog(body):catalog(body,!!supplements[region])
    if(!items.length)throw Error('empty directory')
-   cache.set(region,{at:Date.now(),items})
+   cache.set(region,{at:Date.now(),items:items.map(x=>({...x,region}))})
   }))
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
@@ -168,21 +169,40 @@ export function candidates(){
  const rows=new Map()
  for(const x of merged()){
   if(!x.safe&&!x.http)continue
+  try{external(x.url)}catch{continue}
+  if(contradicts(x.id,x.url))continue
   const key=x.id+' '+x.url.href
-  if(!rows.has(key)||rows.get(key).height<x.height)rows.set(key,{id:x.id,url:x.url.href,height:x.height})
+  const row=rows.get(key)||{id:x.id,url:x.url.href,height:0,directories:[]}
+  row.height=Math.max(row.height,x.height)
+  if(!row.directories.includes(x.region))row.directories.push(x.region)
+  rows.set(key,row)
  }
  return [...rows.values()]
 }
 
-// An administrator approves whole provider origins once, never arbitrary URLs.
+// Evaluate saved scopes on each refresh. Never promote a discovered host to a
+// permanent manual grant or extend its access to another directory.
+export function permittedCandidates(items,rule,now=Date.now()){
+ if(!(Date.parse(rule?.until)>now))return []
+ const manual=new Set(rule.origins),excluded=new Set(rule.excluded)
+ const scopes=new Set((rule.directories||[]).filter(k=>Object.hasOwn(directoryNames,k)))
+ return items.filter(item=>{
+  let url
+  try{url=external(item.url)}catch{return false}
+  if(excluded.has(url.origin)||contradicts(item.id,url))return false
+  if(manual.has(url.origin))return true
+  if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))return false
+  return item.directories?.some(k=>scopes.has(k))
+ })
+}
 export function matchProviders(items,rule,now=Date.now()){
  const map={}
- if(!(Date.parse(rule?.until)>now))return map
- const allowed=new Set(rule.origins)
+ const manual=new Set(rule?.origins)
  const seen=new Set(),diverse=[],other=[]
- for(const item of [...items].sort((a,b)=>b.height-a.height)){
+ const allowed=permittedCandidates(items,rule,now)
+ const priority=x=>Number(manual.has(new URL(x.url).origin))
+ for(const item of allowed.sort((a,b)=>priority(b)-priority(a)||b.height-a.height)){
   const url=new URL(item.url)
-  if(!allowed.has(url.origin))continue
   const key=item.id+' '+url.hostname
   if(seen.has(key))other.push(item)
   else diverse.push(item)
@@ -190,7 +210,6 @@ export function matchProviders(items,rule,now=Date.now()){
  }
  for(const item of [...diverse,...other]){
   const url=new URL(item.url)
-  if(!allowed.has(url.origin))continue
   const line={url:url.href,until:rule.until}
   if(rule.autoEdges!==false&&autoEligible(url,item.id))line.autoEdge=item.id
   if(rule.rotation?.[url.origin]?.length)line.rotation=rule.rotation[url.origin]

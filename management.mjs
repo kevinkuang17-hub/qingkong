@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import {createHash,timingSafeEqual,randomUUID} from 'node:crypto'
 import {ids} from './directory.mjs'
 import {external} from './network.mjs'
-import {candidates} from './auto.mjs'
+import {candidates,directoryNames,permittedCandidates} from './auto.mjs'
 const path='private/lines.json'
 const policyFile='private/providers.json'
 export function providers(){
@@ -11,14 +11,22 @@ export function providers(){
 }
 export function saveProviders(change){
  const existing=providers()
- const allowed=new Set([...existing.origins,...candidates().map(c=>new URL(c.url).origin)])
+ const items=candidates()
+ const allowed=new Set([...existing.origins,...existing.excluded||[],...items.map(c=>new URL(c.url).origin)])
+ const directories=change.directories??existing.directories??[]
+ const excluded=change.excluded??existing.excluded??[]
+ if(!Array.isArray(directories)||directories.some(k=>typeof k!=='string'||!Object.hasOwn(directoryNames,k)))throw Error()
+ if(!Array.isArray(excluded)||excluded.some(v=>!allowed.has(v)||external(v).origin!==v))throw Error()
  if(!Array.isArray(change.origins)||change.origins.some(v=>!allowed.has(v)||external(v).origin!==v))throw Error()
- if(change.origins.length&&!(Date.parse(change.until)>Date.now()))throw Error()
- const rule={origins:[...new Set(change.origins)],until:change.origins.length?new Date(change.until).toISOString():null}
+ const enabled=change.origins.length||directories.length
+ if(enabled&&!(Date.parse(change.until)>Date.now()))throw Error()
+ if(excluded.some(v=>change.origins.includes(v)))throw Error()
+ const rule={origins:[...new Set(change.origins)],directories:[...new Set(directories)],excluded:[...new Set(excluded)],until:enabled?new Date(change.until).toISOString():null}
  rule.cdns={}
  rule.autoEdges=(change.autoEdges??existing.autoEdges)!==false
  rule.rotation={}
- for(const origin of rule.origins){
+ const active=new Set([...rule.origins,...permittedCandidates(items,rule).map(x=>new URL(x.url).origin)])
+ for(const origin of active){
   const list=(change.cdns??existing.cdns)?.[origin]??[]
   if(!Array.isArray(list)||list.length>30||list.some(v=>typeof v!=='string'||external(v).origin!==v))throw Error()
   const rotation=(change.rotation??existing.rotation)?.[origin]??[]
@@ -81,6 +89,9 @@ export async function admin(q,r,report,status){
    fs.renameSync(path+'.tmp',path)
    }
   }else if(q.method!=='GET')return fail(405)
-  r.end(JSON.stringify({audience:audience(),status:status(),rows:entries(),providers:providers(),candidates:candidates(),report:report()}))
+  const rule=providers(),items=candidates()
+  const enabled=permittedCandidates(items,rule)
+  const automaticOrigins=[...new Set(enabled.map(x=>new URL(x.url).origin).filter(origin=>!rule.origins.includes(origin)))]
+  r.end(JSON.stringify({audience:audience(),status:status(),rows:entries(),providers:rule,directoryNames,automaticOrigins,candidates:items,report:report()}))
  }catch{fail(400)}
 }

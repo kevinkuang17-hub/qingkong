@@ -45,22 +45,56 @@ function filterGaps(){
 }
 el('gaps').onclick=()=>{gapsOnly=!gapsOnly;filterGaps()}
 const selected=()=>Array.from(el('providers').querySelectorAll('input:checked'),node=>node.value)
+let manual=new Set(),excluded=new Set()
+const scopes=()=>Array.from(el('scopes').querySelectorAll('input:checked'),x=>x.value)
+function covered(line,dirs){
+ const url=new URL(line.url)
+ return (!url.search||/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))&&line.directories?.some(k=>dirs.includes(k))
+}
+function selectOrigin(origin,checked){
+ if(checked){
+  excluded.delete(origin)
+  if(!grouped.get(origin)?.some(x=>covered(x,scopes())))manual.add(origin)
+ }else{
+  manual.delete(origin)
+  if(grouped.get(origin)?.some(x=>covered(x,scopes())))excluded.add(origin)
+ }
+}
 function preview(){
+ const dirs=scopes()
+ let auto=0
+ for(const box of el('providers').querySelectorAll('input')){
+  const match=grouped.get(box.value).some(x=>covered(x,dirs))
+  const added=match&&!excluded.has(box.value)&&!manual.has(box.value)
+  box.checked=manual.has(box.value)||added
+  if(added)auto++
+  box.parentElement.querySelector('strong').textContent=added?'自动 · ':excluded.has(box.value)?'已排除 · ':''
+ }
+ el('managed').textContent=dirs.length?'已选 '+dirs.length+' 个目录 · 自动勾选 '+auto+' 个来源 · 已排除 '+excluded.size+' 个':'仅使用手选来源'
  const origins=selected()
- const lines=origins.flatMap(o=>grouped.get(o)||[])
+ const lines=origins.flatMap(o=>grouped.get(o).filter(line=>manual.has(o)||covered(line,dirs)))
  el('coverage').textContent='已选 '+origins.length+' 个来源 · 匹配 '+new Set(lines.map(x=>x.id)).size+' 台 · '+new Set(lines.map(x=>x.id+' '+x.url)).size+' 条候选线路'
- el('expires').required=origins.length>0
+ el('expires').required=origins.length>0||dirs.length>0
 }
 function providers(data,status){
  const rule=data.providers
- el('saved').textContent=' 已保存 '+rule.origins.length+' 个来源 · 自动匹配 '+(status.auto?.autoMatched||0)+' 台'+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
+ el('saved').textContent='已保存 · 手选 '+rule.origins.length+' 个来源 · 自动接入范围 '+data.automaticOrigins.length+' 个来源 · 匹配 '+(status.auto?.autoMatched||0)+' 台'+(status.auto?.checked?' · 最近同步 '+new Date(status.auto.checked).toLocaleTimeString():'')+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
  const needed=(data.report.directory?.lines||[]).filter(x=>x.needed).map(x=>[x.provider,x.needed])
  const missing=new Set(status.channels.filter(c=>!c.healthy).map(c=>c.id))
  const stamp=JSON.stringify([rule,data.candidates,needed,[...missing]])
  if(dirty||stamp===current)return
  el('autoEdges').checked=rule.autoEdges!==false
  current=stamp
- grouped=new Map(rule.origins.map(v=>[v,[]]))
+ manual=new Set(rule.origins)
+ excluded=new Set(rule.excluded||[])
+ el('scopes').replaceChildren()
+ for(const [key,name] of Object.entries(data.directoryNames)){
+  const label=document.createElement('label'),box=document.createElement('input')
+  box.type='checkbox';box.value=key;box.checked=!!rule.directories?.includes(key)
+  label.append(box,name)
+  el('scopes').append(label)
+ }
+ grouped=new Map([...manual,...excluded].map(v=>[v,[]]))
  for(const entry of data.candidates){
   const origin=new URL(entry.url).origin
   if(!grouped.has(origin))grouped.set(origin,[])
@@ -78,7 +112,7 @@ function providers(data,status){
    label.dataset.gap='yes'
    hint.textContent='可补候选 '+gaps.join('、')+' · 全部 '+hint.textContent
   }
-  label.append(box,origin,hint)
+  label.append(box,document.createElement('strong'),origin,hint)
   el('providers').append(label)
   const saved=rule.cdns?.[origin]||[]
   for(const target of new Set([...saved,...needed.filter(([o])=>o===origin).map(([,t])=>t)])){
@@ -105,21 +139,30 @@ function providers(data,status){
  }
  preview()
 }
-el('batch').oninput=()=>{dirty=true;preview()}
+el('batch').oninput=e=>{
+ dirty=true
+ if(el('providers').contains(e.target))selectOrigin(e.target.value,e.target.checked)
+ preview()
+}
+el('offScopes').onclick=()=>{
+ dirty=true
+ for(const box of el('scopes').querySelectorAll('input'))box.checked=false
+ preview()
+}
 for(const id of ['all','none'])el(id).onclick=()=>{
  dirty=true
- for(const b of el('providers').querySelectorAll('input'))if(!b.parentElement.hidden)b.checked=id==='all'
+ for(const b of el('providers').querySelectorAll('input'))if(!b.parentElement.hidden)selectOrigin(b.value,id==='all')
  preview()
 }
 el('batch').onsubmit=e=>{
  e.preventDefault()
- const origins=selected()
- if(origins.length&&!confirm('确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
+ const origins=[...manual],directories=scopes()
+ if((origins.length||directories.length)&&!confirm(directories.length?'确认具备所选目录中现有及后续新增来源、手选来源的转播权限？服务器将自动接入，直到授权到期。':'确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
  const cdns={},rotation={}
  for(const box of el('cdnChoices').querySelectorAll('input[data-provider]:checked'))(cdns[box.dataset.provider]??=[]).push(box.value)
  for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked'))(rotation[box.dataset.rotate]??=[]).push(box.value)
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
- update({action:'providers',origins,cdns,rotation,autoEdges:el('autoEdges').checked,until:origins.length?new Date(el('expires').value).toISOString():null})
+ update({action:'providers',origins,directories,excluded:[...excluded],cdns,rotation,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null})
 }
 el('address').value=location.origin+'/live.m3u'
 el('copy').onclick=async()=>{
