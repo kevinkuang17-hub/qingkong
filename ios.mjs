@@ -5,7 +5,7 @@ import {crc32} from 'node:zlib'
 export function appleProject(base){
  if(!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(base))return null
  const assets='Assets.xcassets/',icons=assets+'AppIcon.appiconset/'
- const files=['Package.swift','TV.swift',assets+'Contents.json',icons+'Contents.json',icons+'Icon.png']
+ const files=['Package.swift','TV.swift',assets+'Contents.json',icons+'Contents.json',icons+'Icon.png',assets+'Brand.imageset/Contents.json',assets+'Brand.imageset/Brand.png']
  const records=[],directory=[]
  let offset=0
  for(const name of files){
@@ -50,7 +50,7 @@ export function webClip(base){
  let site
  try{site=new URL(base)}catch{return null}
  if(!site.hostname.includes('.')||site.origin!==base)return null
- const icon=fs.readFileSync('mobile/ios/Assets.xcassets/AppIcon.appiconset/Icon.png').toString('base64')
+ const icon=fs.readFileSync('public/touch.png').toString('base64')
  const identifier=site.hostname.split('.').reverse().join('.')+'.qingkong.webclip'
  const identity=(type,id,uuid)=>`
  <key>PayloadType</key><string>${type}</string>

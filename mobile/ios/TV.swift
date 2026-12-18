@@ -7,7 +7,7 @@ struct Channel: Identifiable, Decodable {
     let available: Bool
     let qualities: [Int]?
 }
-struct Catalog: Decodable { let channels: [Channel] }
+struct Catalog: Decodable { let channels: [Channel]; let viewer: String? }
 struct Viewer: Decodable { let name: String }
 
 @MainActor final class Television: ObservableObject {
@@ -27,6 +27,12 @@ struct Viewer: Decodable { let name: String }
     var heights: [Int] { channels.first { $0.id == now?.id }?.qualities ?? [] }
     func setHeight(_ height: Int) {
         preferred = height
+        if let channel = now {
+            attempts = 0
+            play(channel, resume: true)
+        }
+    }
+    private func applyHeight(_ height: Int) {
         player.currentItem?.preferredMaximumResolution = height > 0 ? CGSize(width: CGFloat(height) * 2, height: CGFloat(height)) : .zero
     }
     @Published var message = "正在同步频道…"
@@ -52,10 +58,9 @@ struct Viewer: Decodable { let name: String }
     func refresh() async {
         let previous = revision
         do {
-            let account: Viewer = try await request("api/session")
             let catalog: Catalog = try await request("api/channels")
             guard previous == revision else { return }
-            user = account.name
+            user = catalog.viewer ?? user
             channels = catalog.channels.filter { $0.available }
             if let current = now, !catalog.channels.contains(where: { $0.id == current.id }) { stop() }
             if now == nil { message = channels.isEmpty ? "暂无可播频道，请登录或下拉刷新" : "选择频道开始观看" }
@@ -86,24 +91,27 @@ struct Viewer: Decodable { let name: String }
         if !resume { attempts = 0; preferred = 0 }
         now = channel
         message = "正在连接 " + channel.name
-        let url = base.appendingPathComponent("live/" + channel.id + ".m3u8")
+        let route = attempts == 0 ? "mobile" : (attempts % 2 == 1 ? "safe" : "live")
+        let path = preferred > 0 && attempts == 0 ? "select/\(channel.id)/\(preferred)" : route + "/" + channel.id
+        let url = base.appendingPathComponent(path + ".m3u8")
         let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
         let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies])
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 15
+        item.preferredForwardBufferDuration = 3
         observer = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] state in
             guard let self, let item, self.player.currentItem === item else { return }
             if state == .failed { self.reconnect() }
-            if state == .readyToPlay { Task { await self.refresh() } }
+            if state == .readyToPlay { self.player.playImmediately(atRate: 1); Task { await self.refresh() } }
         }
         player.replaceCurrentItem(with: item)
-        setHeight(preferred)
+        applyHeight(preferred)
         player.play()
     }
     func playbackChanged(_ state: AVPlayer.TimeControlStatus) {
         stall?.cancel()
         guard let item = player.currentItem, let channel = now else { return }
         if state == .playing {
+            item.preferredForwardBufferDuration = 12
             attempts = 0
             retry?.cancel()
             retry = nil
@@ -111,7 +119,7 @@ struct Viewer: Decodable { let name: String }
         } else if state == .waitingToPlayAtSpecifiedRate {
             message = "正在缓冲 " + channel.name
             stall = Task { [weak self, weak item] in
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard !Task.isCancelled, let self, let item,
                       self.player.currentItem === item,
                       self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
@@ -121,7 +129,7 @@ struct Viewer: Decodable { let name: String }
     }
     func reconnect() {
         guard let channel = now, retry == nil else { return }
-        let delay = min(20, 2 << min(attempts,4))
+        let delay = min(20, 1 << min(attempts,5))
         attempts += 1
         message = "连接中断，" + String(delay) + " 秒后重连"
         retry = Task { [weak self] in
@@ -186,7 +194,7 @@ struct TVScreen: View {
         }
     }
     private var guide: some View {
-        ScrollView {
+        VStack(spacing: 10) {
             TextField("搜索频道或地区", text: $query)
                 .textFieldStyle(.roundedBorder).padding(.horizontal)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -200,6 +208,7 @@ struct TVScreen: View {
                     }
                 }.padding(.horizontal)
             }
+            ScrollView {
             if filtered.isEmpty {
                 Text(query.isEmpty ? "暂无可播频道，下拉刷新" : "没有找到相关频道")
                     .foregroundColor(.secondary).padding()
@@ -221,7 +230,8 @@ struct TVScreen: View {
                     }
                 }
             }.padding(.horizontal)
-        }.refreshable { await tv.refresh() }
+            }.id(selected + ":" + query).scrollDismissesKeyboard(.immediately).refreshable { await tv.refresh() }
+        }
         .onChange(of: groups) { updated in if !updated.contains(selected) { selected = "全部" } }
     }
     private var credentials: some View {
@@ -261,6 +271,12 @@ struct TVScreen: View {
             }
             .navigationTitle("晴空电视").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        Image("Brand").resizable().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 7))
+                        Text("晴空电视").font(.headline)
+                    }
+                }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if Television.bundled.host == "localhost" && tv.user.isEmpty {
                     Button("站点") { tv.stop(); site = "" }

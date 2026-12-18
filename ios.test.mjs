@@ -4,7 +4,7 @@ import {appleLink,appleProject} from './ios.mjs'
 test('Apple package only includes fixed native resources and the configured HTTPS origin',()=>{
  const pkg=appleProject('https://tv.example')
  assert.equal(pkg.readUInt32LE(0),0x04034b50)
- assert.equal(pkg.readUInt16LE(pkg.length-12),5)
+ assert.equal(pkg.readUInt16LE(pkg.length-12),7)
  assert.ok(pkg.includes('Qingkong.swiftpm/TV.swift'))
  assert.ok(pkg.includes('https://tv.example'))
  assert.ok(pkg.includes('import AVKit'))
