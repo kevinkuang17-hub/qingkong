@@ -5,6 +5,7 @@ import Combine
 struct Channel: Identifiable, Decodable {
     let id, name, group: String
     let available: Bool
+    let qualities: [Int]?
 }
 struct Catalog: Decodable { let channels: [Channel] }
 struct Viewer: Decodable { let name: String }
@@ -15,6 +16,12 @@ struct Viewer: Decodable { let name: String }
     @Published var channels: [Channel] = []
     @Published var user = ""
     @Published var now: Channel?
+    @Published var preferred = 0
+    var heights: [Int] { channels.first { $0.id == now?.id }?.qualities ?? [] }
+    func setHeight(_ height: Int) {
+        preferred = height
+        player.currentItem?.preferredMaximumResolution = height > 0 ? CGSize(width: CGFloat(height) * 2, height: CGFloat(height)) : .zero
+    }
     @Published var message = "正在同步频道…"
     private var retry: Task<Void,Never>?
     private var attempts = 0
@@ -66,7 +73,7 @@ struct Viewer: Decodable { let name: String }
     }
     func play(_ channel: Channel, resume: Bool = false) {
         stop()
-        if !resume { attempts = 0 }
+        if !resume { attempts = 0; preferred = 0 }
         now = channel
         message = "正在连接 " + channel.name
         let url = base.appendingPathComponent("live/" + channel.id + ".m3u8")
@@ -76,9 +83,10 @@ struct Viewer: Decodable { let name: String }
         observer = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] state in
             guard let self, let item, self.player.currentItem === item else { return }
             if state == .failed { self.reconnect() }
-            if state == .readyToPlay { self.message = channel.name + " · 直播中" }
+            if state == .readyToPlay { self.message = channel.name + " · 直播中"; Task { await self.refresh() } }
         }
         player.replaceCurrentItem(with: item)
+        setHeight(preferred)
         player.play()
     }
     func reconnect() {
@@ -122,6 +130,14 @@ struct TVScreen: View {
             }
             .navigationTitle("晴空电视").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if tv.heights.count > 1 {
+                    Menu(tv.preferred == 0 ? "画质 · 自动" : String(tv.preferred) + "p") {
+                        Button("自动") { tv.setHeight(0) }
+                        ForEach(tv.heights, id: \.self) { h in
+                            Button("最高 " + String(h) + "p") { tv.setHeight(h) }
+                        }
+                    }
+                }
                 Button(tv.user.isEmpty ? "登录" : "退出") {
                     if tv.user.isEmpty { login = true }
                     else { Task { _ = await tv.authenticate(["logout":"yes"]) } }

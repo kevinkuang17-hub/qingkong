@@ -1,0 +1,70 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {variants,master,corresponding,rendition,release} from './quality.mjs'
+import {choose,measure} from './monitor.mjs'
+import {Window} from './relay.mjs'
+
+const line={url:'https://tv.example/master.m3u8',priority:1,until:'2099-01-01'}
+const body='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nhigh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720\nlow.m3u8\n'
+const media='#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:44\n#EXTINF:4,\npart.ts'
+test('report real variants, block third party hosts and preserve subtitles on manual selection',()=>{
+ const tags=body+'#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160\nhttps://invalid.example/other.m3u8'
+ const levels=variants(tags,new URL(line.url),line)
+ assert.deepEqual(levels.map(x=>x.height),[1080,720])
+ const text=master('cctv1',levels,true)
+ assert.match(text,/quality\/cctv1\/1080.m3u8/)
+ assert.match(text,/quality\/cctv1\/720.m3u8/)
+ assert.match(text,/SUBTITLES="zh"/)
+ assert.doesNotMatch(text,/example|2160/)
+ assert.equal(master('cctv1',[],false),undefined)
+ assert.match(master('cctv1',[levels[1]],true,true),/1280x720/)
+})
+test('failure of the first variant does not mark the whole provider offline',async()=>{
+ const send=async u=>{
+  if(u.pathname==='/high.m3u8')throw Error('HTTP 503')
+  return new Response(u.pathname==='/master.m3u8'?body:u.pathname==='/low.m3u8'?media:Buffer.alloc(564,71))
+ }
+ const result=await measure(line,send)
+ assert.equal(result.ok,true)
+ assert.equal(result.preferred,720)
+ const w=new Window('cctv1')
+ await w.update([{...line,preferred:result.preferred}],()=>true,send)
+ assert.equal(w.rows.at(-1).baseLevel.height,720)
+ assert.match(w.manifest(false,720),/\/720.ts/)
+ assert.equal(w.manifest(false,720).replace('/720.ts','.ts'),w.manifest())
+ w.clear()
+})
+test('never splice another point in time, share conversion jobs and keep baseline on errors',async()=>{
+ const old={date:5000,duration:4,seq:10}
+ assert.equal(corresponding(old,[{...old,date:9500}]),undefined)
+ assert.equal(corresponding(old,[{...old,seq:50}]).seq,50)
+ const native=variants(body,new URL(line.url),line)
+ const part={key:'test',native,baseLevel:native[0],data:Buffer.from('base')}
+ let pulls=0
+ const read=async()=>{pulls++;return Buffer.from('low')}
+ const results=await Promise.all([rendition(part,720,read),rendition(part,720,read)])
+ assert.equal(pulls,1)
+ assert.equal(results[1].toString(),'low')
+ release(part)
+ const status=await rendition(part,720,async()=>{throw Error()})
+ assert.equal(status,part.data)
+ release(part)
+})
+test('consistent performance beats a briefly fast but unreliable feed',()=>{
+ const flaky={source:line,result:{ok:true,ms:200,penalty:2}}
+ const steady={source:line,result:{ok:true,ms:800,penalty:0}}
+ assert.equal(choose([flaky,steady]),steady)
+})
+test('a broken segment is replaced with aligned media from the same provider',async()=>{
+ const w=new Window('cctv2')
+ const send=async u=>{
+  if(u.pathname==='/master.m3u8')return new Response(body)
+  if(u.pathname==='/high.m3u8')return new Response(media.replace('part.ts','bad.ts'))
+  if(u.pathname==='/low.m3u8')return new Response(media)
+  if(u.pathname==='/bad.ts')throw Error('HTTP 503')
+  return new Response(Buffer.alloc(564,71))
+ }
+ await w.update([line],()=>true,send)
+ assert.equal(w.rows[0].baseLevel.height,720)
+ w.clear()
+})

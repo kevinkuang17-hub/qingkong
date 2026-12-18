@@ -1,3 +1,4 @@
+import {variants,corresponding,ladder,master,rendition,release} from './quality.mjs'
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
 import {request,checkTarget,readText} from './network.mjs'
@@ -56,25 +57,39 @@ export function parseMedia(body,base){
  return list
 }
 async function pull(s,signal,send){
- let url=new URL(s.url)
+ const original=s
+ let url=new URL(s.url),native=[],baseLevel
  if(s.entry?.expires>Date.now()){
   url=new URL(s.entry.url)
   s={...s,edge:s.entry.edge}
  }
  for(let depth=0;depth<3;depth++){
   checkTarget(s,url)
-  const res=await send(url,{source:s,own:s.own,signal})
+  let res
+  try{res=await send(url,{source:s,own:s.own,signal})}
+  catch(error){
+   if(signal.aborted)throw error
+   if(!depth&&url.href!==original.url){
+    s=original
+    url=new URL(s.url)
+    checkTarget(s,url)
+    res=await send(url,{source:s,own:s.own,signal})
+   }else if(baseLevel&&native.length>1){
+    native=native.filter(x=>x!==baseLevel)
+    baseLevel=native.find(x=>x.height<=1080)||native[0]
+    url=baseLevel.url
+    res=await send(url,{source:s,own:s.own,signal})
+   }else throw error
+  }
   if(!res.ok)throw Error('upstream')
   if(res.edge)s={...s,edge:res.edge}
   const base=new URL(res.url||url)
   const body=(await readText(res)).trim()
-  if(!body.includes('#EXT-X-STREAM-INF:'))return {list:parseMedia(body,base),source:s}
-  // Only muxed variants. External audio needs the original master.
-  const choices=[...body.matchAll(/#EXT-X-STREAM-INF:([^\n]+)\r?\n([^#\r\n]+)/g)]
-   .filter(m=>!m[1].includes('AUDIO='))
-   .map(m=>({url:new URL(m[2].trim(),base),height:Number(m[1].match(/RESOLUTION=\d+x(\d+)/)?.[1]||720)}))
-  if(!choices.length)throw Error('external audio')
-  url=choices.sort((a,b)=>Math.abs(a.height-720)-Math.abs(b.height-720))[0].url
+  if(!body.includes('#EXT-X-STREAM-INF:'))return {list:parseMedia(body,base),source:s,native,baseLevel}
+  native=variants(body,base,s)
+  if(!native.length)throw Error('external audio')
+  baseLevel=native.find(x=>x.height===s.preferred)||native.find(x=>x.height<=1080)||native[0]
+  url=baseLevel.url
  }
  throw Error('master')
 }
@@ -118,10 +133,10 @@ export function align(history,standby){
 export class Window {
  constructor(id,translate=false){
   this.id=id;this.translate=translate;this.next=0;this.skipped=0
-  this.spare=[];this.rows=[];this.touched=Date.now();this.target=0;this.updated=0
+  this.failures=new Map();this.spare=[];this.rows=[];this.touched=Date.now();this.target=0;this.updated=0
  }
  clear(){
-  for(const row of this.rows)parts.delete(row.key)
+  for(const row of this.rows){release(row);parts.delete(row.key)}
   this.rows=[];this.spare=[];clearInterval(this.timer)
  }
  async warm(source,send=request){
@@ -129,7 +144,7 @@ export class Window {
   const key=fingerprint(source)
   const signal=AbortSignal.timeout(6000)
   this.warming=(async()=>{
-   const {list,source:scoped}=await pull(source,signal,send)
+   const {list,source:scoped,native,baseLevel}=await pull(source,signal,send)
    const cached=this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000)
    const last=this.rows.at(-1)
    const start=Number.isFinite(last?.date)?list.findIndex(x=>end(x)>end(last)+400):-1
@@ -137,7 +152,7 @@ export class Window {
    const todo=window.filter(x=>!cached.some(y=>y.seq===x.seq&&y.url.pathname===x.url.pathname))
    const loaded=await Promise.all(todo.map(async x=>{
     const data=await download(x,scoped,signal,send)
-    return {...x,data,hash:mark(data),origin:key,at:Date.now()}
+    return {...x,data,native,baseLevel,scoped,hash:mark(data),origin:key,at:Date.now()}
    }))
    this.spare=[...cached,...loaded].sort((a,b)=>a.seq-b.seq)
    while(this.spare.length&&(this.spare.length>16||sizeOf(this.spare)+sizeOf(this.ahead||[])>32*MB))this.spare.shift()
@@ -159,7 +174,7 @@ export class Window {
   if(last&&this.ahead?.[0]?.origin===key&&this.ahead[0].seq===last.seq+1){
    return this.ahead.slice(0,3)
   }
-  const {list,source:scoped}=await pull(source,signal,send)
+  const {list,source:scoped,native,baseLevel}=await pull(source,signal,send)
   let add=list.slice(-3)
   if(last){
    add=list.filter(x=>x.seq>last.seq).slice(0,4)
@@ -176,8 +191,15 @@ export class Window {
   }
   if(add.some(x=>this.target&&Math.round(x.duration)>this.target))throw Error('long segment')
   const batch=await Promise.all(add.map(async x=>{
-   const data=await download(x,scoped,signal,send)
-   return {...x,data,hash:mark(data),origin:key}
+   const row={...x,native,baseLevel,scoped,origin:key}
+   try{row.data=await download(x,scoped,signal,send)}
+   catch(error){
+    const alternate=native.find(l=>l!==baseLevel&&l.avc===baseLevel?.avc)
+    if(!alternate||signal.aborted)throw error
+    row.data=await loadNative(row,alternate,send)
+    row.baseLevel=alternate
+   }
+   return {...row,hash:mark(row.data)}
   }))
   return batch
  }
@@ -193,12 +215,12 @@ export class Window {
    while(this.rows.length>9||sizeOf(this.rows)>40*MB){
     const removed=this.rows.shift()
     if(removed.disc)this.skipped++
-    parts.delete(removed.key)
+    release(removed);parts.delete(removed.key)
    }
   }
   this.updated=Date.now()
  }
- manifest(sub=false){
+ manifest(sub=false,height=0){
   const rows=this.rows.slice(-6)
   const skipped=this.skipped+this.rows.slice(0,-rows.length).filter(x=>x.disc).length
   const lines=['#EXTM3U','#EXT-X-VERSION:6','#EXT-X-TARGETDURATION:'+this.target,
@@ -207,7 +229,7 @@ export class Window {
   if(seconds>0)lines.push('#EXT-X-START:TIME-OFFSET=-'+Math.min(24,seconds).toFixed(3))
   for(const row of rows){
    if(row.disc)lines.push('#EXT-X-DISCONTINUITY')
-   lines.push('#EXTINF:'+row.duration.toFixed(3)+',','/buffer/'+row.key+(sub?'.vtt':'.ts'))
+   lines.push('#EXTINF:'+row.duration.toFixed(3)+',','/buffer/'+row.key+(sub?'.vtt':(height?'/'+height:'')+'.ts'))
   }
   return lines.join('\n')+'\n'
  }
@@ -217,22 +239,37 @@ export class Window {
   this.loading=(async()=>{
    const current=this.rows.at(-1)?.origin
    const order=[...sources].sort((a,b)=>Number(fingerprint(b)===current)-Number(fingerprint(a)===current))
-   const primary=order[0],backup=order[1]
+   const primary=order[0]
+   const rankHost=primary&&new URL(primary.url).hostname
+   function diversity(line){return new URL(line.url).hostname===rankHost?1:0}
+   const rank=line=>Number(this.failures.get(fingerprint(line))>Date.now())*10+diversity(line)
+   const standbys=order.slice(1).sort((a,b)=>rank(a)-rank(b))
+   const backup=standbys[0]
    if(!primary)throw Error('offline')
    if(backup&&Date.now()-(this.lastWarm||0)>=Math.max(2000,this.target*500)){
     this.lastWarm=Date.now()
     this.warm(backup,send).catch(()=>{})
    }
-   const first=this.batch(primary,send)
+   const attempt=async source=>{
+    try{
+     const result=await this.batch(source,send)
+     if(result.length)this.failures.delete(fingerprint(source))
+     return result
+    }catch(error){
+     this.failures.set(fingerprint(source),Date.now()+20000)
+     throw error
+    }
+   }
+   const first=attempt(primary)
    let batch
    if(backup){
     // Hedge a slow request, but give the active feed preference.
-    const other=Promise.race([wait(1500),first.catch(()=>null)]).then(async completed=>{
+    const other=Promise.race([wait(this.rows.length<3?500:1100),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
      let best,score=Infinity
-     for(const alternative of order.slice(1,4)){
+     for(const alternative of standbys.slice(0,3)){
       try{
-       const result=await this.batch(alternative,send)
+       const result=await attempt(alternative)
        if(!result.length)continue
        const gap=Math.abs(result[0].date-end(this.rows.at(-1)||{}))
        if(!Number.isFinite(gap)||gap<500)return result
@@ -250,6 +287,7 @@ export class Window {
     this.spare=[]
     this.lastWarm=0
     this.switchedAt=Date.now()
+    this.switchCount=(this.switchCount||0)+1
     this.jump=Number.isFinite(batch[0].date)&&Number.isFinite(this.rows.at(-1).date)?Math.round(batch[0].date-end(this.rows.at(-1))):null
    }
    if(batch.length&&this.ahead?.length)this.ahead=this.ahead.filter(x=>x.origin===batch[0].origin&&x.seq>batch.at(-1).seq)
@@ -273,22 +311,38 @@ export function continuous(id,pools){
 export function reserve(id){
  const win=sessions.get(id)
  if(!win?.rows.length)return
- return {seconds:Math.round(win.rows.slice(-6).reduce((n,x)=>n+x.duration,0)),standby:win.spare.length,
+ return {switches:win.switchCount||0,levels:win.levels?.map(l=>l.height)||[],seconds:Math.round(win.rows.slice(-6).reduce((n,x)=>n+x.duration,0)),standby:win.spare.length,
   switchedAt:win.switchedAt,gapMs:win.jump}
 }
+async function loadNative(row,level,send=request){
+ const signal=AbortSignal.timeout(3000)
+ const source=row.scoped
+ checkTarget(source,level.url)
+ const response=await send(level.url,{source,own:source.own,signal})
+ const list=parseMedia((await readText(response)).trim(),new URL(response.url||level.url))
+ const next=corresponding(row,list)
+ if(!next)throw Error('unaligned')
+ return download(next,response.edge?{...source,edge:response.edge}:source,signal,send)
+}
 export async function bufferPart(path,pools,allow,r){
- const m=path.match(/^\/buffer\/([a-f0-9-]+)\.(ts|vtt)$/)
+ const m=path.match(/^\/buffer\/([a-f0-9-]+)(?:\/(\d{2,4}))?\.(ts|vtt)$/)
  const part=m&&parts.get(m[1])
  if(!part||!allow(part.id)||!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
- if(m[2]==='ts'){
+ if(m[3]==='ts'){
+  const height=Number(m[2]||0)
+  if(height&&!sessions.get(part.id)?.levels?.some(x=>x.height===height)){
+   r.setHeader('Content-Type','video/mp2t');return r.end(part.data)
+  }
+  const data=await rendition(part,height,loadNative)
+  if(!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
   r.setHeader('Content-Type','video/mp2t')
-  return r.end(part.data)
+  return r.end(data)
  }
  const text=await Promise.race([part.sub,wait(7000).then(()=>'WEBVTT\n\n')])
  r.setHeader('Content-Type','text/vtt; charset=utf-8')
  r.end(text||'WEBVTT\n\n')
 }
-export async function relay(id,mode,active,pools){
+export async function relay(id,mode,active,pools,height=0){
  const pool=pools.get(id)
  let win=sessions.get(id)
  if(win&&win.rows.some(row=>!allowed(pool,row.origin))){discard(win);win=null}
@@ -321,6 +375,18 @@ export async function relay(id,mode,active,pools){
  }
  if(!win.rows.length||win.rows.some(row=>!allowed(pools.get(id),row.origin)))return
  if(mode==='sub'&&!win.translate)return
- if(mode==='live'&&win.translate)return '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="zh",NAME="简体中文 · 自动翻译",LANGUAGE="zh-Hans",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI="/sub/'+id+'.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,SUBTITLES="zh"\n/video/'+id+'.m3u8\n'
+ if(mode==='live'||mode==='quality'||mode==='select'){
+  if(!win.levels||Date.now()-win.probed>30000){
+   win.probing??=ladder(win.rows.at(-1)).finally(()=>{win.probing=null})
+   win.levels=await win.probing
+   win.probed=Date.now()
+  }
+  if(mode==='select'){
+   const selected=win.levels.filter(l=>l.height===height)
+   return master(id,selected.length?selected:win.levels,win.translate,true)||win.manifest()
+  }
+  if(mode==='live')return master(id,win.levels,win.translate)||win.manifest()
+  if(win.levels.some(x=>x.height===height))return win.manifest(false,height)
+ }
  return win.manifest(mode==='sub')
 }

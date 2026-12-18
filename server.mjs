@@ -90,7 +90,7 @@ http.createServer(async(q,r)=>{
   return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))
  }
  if(path==='/api/channels'||path==='/live.m3u'){
-  const rows=directory(status(),accessible,base).filter(x=>user.allow(x.id))
+  const rows=directory(status(),accessible,base).filter(x=>user.allow(x.id)).map(x=>({...x,qualities:reserve(x.id)?.levels||[]}))
   if(path==='/live.m3u'){
    r.setHeader('content-type','audio/x-mpegurl; charset=utf-8')
    r.setHeader('content-disposition','attachment; filename="qingkong.m3u"')
@@ -107,14 +107,14 @@ http.createServer(async(q,r)=>{
  let source,id
  try{
  if(path.startsWith('/buffer/'))return await bufferPart(path,poolsById,user.allow,r)
- const match=path.match(/^\/(?:live|video|sub)\/([a-z0-9]+)\.m3u8$/)
+ const match=path.match(/^\/(?:live|video|sub)\/([a-z0-9]+)\.m3u8$/)||path.match(/^\/(?:quality|select)\/([a-z0-9]+)\/(\d{2,4})\.m3u8$/)
  const item=routes.get(path)
  id=match?.[1]||item?.id
  if(!id||!user.allow(id)||(!active(id)&&!(match&&continuous(id,poolsById))))return r.writeHead(404).end()
  source=id==='demo'?{own:true,url:demo}:config[id]
  if(match&&id!=='demo'){
   const mode=path.split('/')[1]
-  const manifest=await relay(id,mode,source,poolsById)
+  const manifest=await relay(id,mode,source,poolsById,Number(match[2]||0))
   if(manifest){r.setHeader('Content-Type',types.m3u8);return r.end(manifest)}
   if(mode==='sub'||!source)return r.writeHead(404).end()
  }

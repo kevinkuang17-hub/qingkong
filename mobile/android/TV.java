@@ -20,7 +20,8 @@ public class TV extends Activity {
  boolean visible,busy;
  int retry,generation;
  TextView status;
- Button account;
+ Button account,quality;
+ int preferred=0;
  VideoView player;
  ListView list;
  JSONArray channels=new JSONArray();
@@ -46,14 +47,25 @@ public class TV extends Activity {
   player=new VideoView(this);frame.addView(player,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
   root.addView(frame,new LinearLayout.LayoutParams(-1,0,0.40f));
   player.setMediaController(new MediaController(this));
-  status=label("正在同步频道…",14,lime);root.addView(status);
+  status=label("正在同步频道…",14,lime);LinearLayout options=new LinearLayout(this);
+  options.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+  quality=button("自动");quality.setVisibility(View.GONE);options.addView(quality);root.addView(options);
+  quality.setOnClickListener(v->{
+   JSONArray levels=levels();
+   String[] titles=new String[levels.length()+1];titles[0]="自动";
+   for(int i=0;i<levels.length();i++)titles[i+1]=levels.optInt(i)+"p";
+   new AlertDialog.Builder(this).setTitle("画质").setItems(titles,(dialog,pos)->{
+    int value=pos==0?0:levels.optInt(pos-1);
+    if(preferred!=value){preferred=value;play();}
+   }).show();
+  });
   EditText search=new EditText(this);search.setHint("搜索频道或地区");search.setSingleLine();search.setTextSize(15);root.addView(search);
   list=new ListView(this);list.setDividerHeight(dp(3));root.addView(list,new LinearLayout.LayoutParams(-1,0,0.60f));
   search.addTextChangedListener(new TextWatcher(){
    public void onTextChanged(CharSequence s,int a,int b,int c){filter=s.toString().trim().toLowerCase(Locale.ROOT);render();}
    public void afterTextChanged(Editable e){}public void beforeTextChanged(CharSequence s,int a,int b,int c){}
   });
-  list.setOnItemClickListener((p,v,i,l)->{JSONObject x=shown.get(i);current=x.optString("id");title=x.optString("name");retry=0;play();});
+  list.setOnItemClickListener((p,v,i,l)->{JSONObject x=shown.get(i);preferred=0;current=x.optString("id");title=x.optString("name");retry=0;play();});
  }
  void render(){
   shown.clear();
@@ -72,15 +84,23 @@ public class TV extends Activity {
    }
   });
  }
+ JSONArray levels(){
+  for(int i=0;i<channels.length();i++){
+   JSONObject x=channels.optJSONObject(i);
+   if(current.equals(x.optString("id"))&&x.has("qualities"))return x.optJSONArray("qualities");
+  }
+  return new JSONArray();
+ }
  void play(){
   if(!visible||current.isEmpty())return;
   final int id=++generation;
+  quality.setText(preferred==0?"自动":preferred+"p");quality.setVisibility(View.GONE);
   player.stopPlayback();status.setText(title+"  ·  正在连接");render();
   Map<String,String> headers=new HashMap<>();if(!cookie.isEmpty())headers.put("Cookie",cookie);
-  player.setOnPreparedListener(m->{if(id==generation){status.setText(title+"  ·  直播中");ui.postDelayed(()->{if(id==generation)retry=0;},15000);}});
+  player.setOnPreparedListener(m->{if(id==generation){fetch();status.setText(title+"  ·  直播中");ui.postDelayed(()->{if(id==generation)retry=0;},15000);}});
   player.setOnErrorListener((m,a,b)->{reconnect(id);return true;});
   player.setOnCompletionListener(m->reconnect(id));
-  player.setVideoURI(Uri.parse(Site.URL+"/live/"+current+".m3u8"),headers);player.start();
+  player.setVideoURI(Uri.parse(Site.URL+(preferred==0?"/live/"+current:"/select/"+current+"/"+preferred)+".m3u8"),headers);player.start();
  }
  void reconnect(int id){
   if(id!=generation||!visible)return;
@@ -111,7 +131,7 @@ public class TV extends Activity {
    try{
     JSONArray rows=api("/api/channels",null).getJSONArray("channels");
     ui.post(()->{
-     busy=false;channels=rows;
+     busy=false;channels=rows;quality.setVisibility(levels().length()>1?View.VISIBLE:View.GONE);
      boolean keep=false;for(int i=0;i<rows.length();i++)if(rows.optJSONObject(i).optString("id").equals(current))keep=true;
      if(!keep&&!current.isEmpty()){generation++;player.stopPlayback();current="";}
      int pos=list.getFirstVisiblePosition();render();list.setSelection(pos);

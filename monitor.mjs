@@ -1,3 +1,4 @@
+import {variants} from './quality.mjs'
 import {expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
@@ -35,12 +36,12 @@ function reason(e){
  if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '域名解析失败'
  return ({region:'上游地区限制',redirect:'重定向次数过多',downgrade:'拒绝降级至 HTTP',blocked:'禁止访问内网',too_big:'清单过大',format:'无效 HLS 清单',cdn:'CDN 未授权',segment:'分片无效',empty:'清单缺少分片',list:'无匹配频道或清单格式错误'})[e.message]||'连接或配置异常'
 }
-export async function measure(s,send=request){
- const signal=AbortSignal.timeout(12000)
+export async function measure(s,send=request,child=null){
+ const signal=child?.signal||AbortSignal.timeout(12000)
  const start=performance.now()
- let url=new URL(s.url),entry
+ let url=new URL(child?.url||s.url),entry=child?.entry
  try{
-  for(let i=0;i<3;i++){
+  for(let i=child?.depth||0;i<3;i++){
    const response=await send(url,{signal,own:s.own,source:s})
    if(!i&&!s.own&&response.url&&response.url!==s.url)entry={url:response.url,edge:response.edge,expires:Date.now()+45000}
    if(response.edge)s={...s,edge:response.edge}
@@ -53,6 +54,19 @@ export async function measure(s,send=request){
    const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
    const master=body.includes('#EXT-X-STREAM-INF:')
    if(!refs.length||!master&&!body.includes('#EXTINF:'))throw Error('empty')
+   if(master&&!body.includes('AUDIO=')){
+    const levels=variants(body,url,s)
+    if(levels.length>1){
+     const ranked=levels.filter(x=>x.height<=1080).concat(levels.filter(x=>x.height>1080))
+     let failed
+     for(const l of ranked.slice(0,3)){
+      const attempt=await measure(s,send,{signal:AbortSignal.any([signal,AbortSignal.timeout(4800)]),depth:i+1,url:l.url,entry})
+      if(attempt.ok)return {...attempt,preferred:l.height,repair:failed?'已避开故障画质':attempt.repair}
+      failed=attempt
+     }
+     return failed
+    }
+   }
    for(const ref of [...refs,...Array.from(body.matchAll(/URI="([^"]+)"/g),m=>m[1])]){
     checkTarget(s,new URL(ref,url))
    }
@@ -116,12 +130,15 @@ export function report(){
  return rows
 }
 export function fail(id,source){
- if(!source||config[id]!==source)return
+ if(!source||!config[id]||fingerprint(config[id])!==fingerprint(source))return
  urgent.add(id)
 }
 function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.key])}
+export function routeCost(result){
+ return (result.ms||0)+(result.penalty||0)*1200
+}
 export function choose(lines){
- return lines.filter(l=>l.result.ok&&valid(l.source)).sort((a,b)=>a.source.priority-b.source.priority||a.result.ms-b.result.ms)[0]
+ return lines.filter(l=>l.result.ok&&valid(l.source)).sort((a,b)=>a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))[0]
 }
 export function stableChoice(checked,old,force=false){
  const current=old&&checked.find(x=>x.result.ok&&valid(x.source)&&fingerprint(x.source)===fingerprint(old))
@@ -143,20 +160,34 @@ async function probe(id,lines,keep){
  const force=urgent.delete(id)
  const checked=[]
  if(active.length&&!old&&!before.count)details[id]={state:'checking',count:active.length}
- for(const s of active){
+ const queue=[...active].sort((a,b)=>Number(b.url===old?.url)-Number(a.url===old?.url))
+ await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
+ while(queue.length){
+  const s=queue.shift()
   const key=id+fingerprint(s)
   keep.add(key)
   let result=checks.get(key)
   if(!result||Date.now()-result.checked>=(result.ok?30000:result.reason==='上游地区限制'?300000:15000)||force){
-   const streak=result?.streak||0
+   const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
    const next=await recover(s,last)
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
    result.streak=result.ok?streak+1:0
+   result.penalty=Math.min(6,penalty*0.7+(result.ok?0:2))
    checks.set(key,result)
   }
   checked.push({source:s,result})
+  if(result.ok&&valid(s)&&!pool.ready.some(x=>x.url===s.url)){
+   const line={...s,entry:result[verified],preferred:result.preferred}
+   pool.ready.push(line)
+   if(!config[id]){
+    config[id]=line
+    details[id]={state:'online',count:active.length,ms:result.ms,checked:result.checked,version:randomUUID()}
+   }
+  }
  }
+ }))
+ checked.sort((a,b)=>active.indexOf(a.source)-active.indexOf(b.source))
  if(old&&!checked.some(x=>x.result.ok&&fingerprint(x.source)===fingerprint(old))){
   for(const x of checked)if(Date.now()-x.result.checked>4000){
    const s=x.source
@@ -165,15 +196,17 @@ async function probe(id,lines,keep){
    checks.set(id+fingerprint(s),x.result)
   }
  }
- pool.ready=checked.filter(x=>x.result.ok&&valid(x.source)).map(x=>({...x.source,entry:x.result[verified]}))
+ pool.ready=checked.filter(x=>x.result.ok&&valid(x.source))
+  .sort((a,b)=>a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
+  .map(x=>({...x.source,entry:x.result[verified],preferred:x.result.preferred}))
  const best=stableChoice(checked,old,force)
  const row={state:lines.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
-   version:!force&&old&&fingerprint(old)===fingerprint(source)?before.version:randomUUID()})
-  config[id]={...source,entry:result[verified]}
+   version:!force&&config[id]&&fingerprint(config[id])===fingerprint(source)?details[id]?.version||randomUUID():randomUUID()})
+  config[id]={...source,entry:result[verified],preferred:result.preferred}
  }else if(active.length){
   if(active.some(s=>s.key==='directory'))expedite()
   row.state='offline'
@@ -263,7 +296,7 @@ async function poll(){
    }
    pools[id]=[...unique.values()]
   }
-  const queue=[...ids],keep=new Set()
+  const queue=[...ids].sort((a,b)=>Number(urgent.has(b))-Number(urgent.has(a))),keep=new Set()
   await Promise.all(Array.from({length:6},async()=>{
    while(queue.length){const id=queue.shift();await probe(id,pools[id],keep)}
   }))

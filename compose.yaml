@@ -36,3 +36,16 @@ services:
       interval: 10s
       timeout: 5s
       retries: 8
+  hd:
+    profiles: ["hd"]
+    build: ./hd
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 2
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://localhost:8766/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 8

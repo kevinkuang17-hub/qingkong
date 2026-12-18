@@ -25,6 +25,7 @@ function availability(c){
 function watch(c,label){
  return '<button class="play" data-play="'+c[0]+'" '+(live.includes(c[0])?'':'disabled')+'>'+label+'</button>'
 }
+let preferredHeight=0
 let reconnectTimer,attempts=0,watchdog,offlineSince=0
 function stop(){
  clearTimeout(reconnectTimer);clearTimeout(watchdog)
@@ -53,7 +54,7 @@ function play(id,resume=false){
 if(id!=='demo'&&!live.includes(id))return
 const old=$('video'),muted=old?.muted,volume=old?.volume
 stop();playing=id;offlineSince=0
-if(!resume)attempts=0
+if(!resume){attempts=0;preferredHeight=0}
 const c=channels.find(c=>c[0]===id)
 hero.innerHTML='<video controls playsinline autoplay '+(!c?'loop muted':'')+'></video><div class="controls">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'<span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button id="retry">重试</button><button id="close">关闭</button></div>'
 const v=$('video'),m=$('#msg'),s=$('select'),url='/live/'+id+'.m3u8'
@@ -73,10 +74,48 @@ v.onpause=()=>clearTimeout(watchdog)
 v.onplaying=()=>{attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(window.Hls&&Hls.isSupported()){
  hls=new Hls({liveSyncDurationCount:5,maxBufferLength:35,backBufferLength:15});hls.attachMedia(v);hls.loadSource(url)
- hls.on(Hls.Events.MANIFEST_PARSED,(_,data)=>data.levels.forEach((l,i)=>s.add(new Option(l.height?l.height+'p':Math.round(l.bitrate/1000)+' kbps',i))))
- s.onchange=()=>hls.currentLevel=Number(s.value)
+ const instance=hls
+ function chooseQuality(index){
+  instance.loadLevel=index
+  instance.nextLevel=index
+ }
+ hls.on(Hls.Events.MANIFEST_PARSED,(_,data)=>{
+  const levels=data.levels
+  if(levels.length<2){
+   s.options[0].textContent=levels[0]?.height?levels[0].height+'p · 原画':'原画'
+   s.disabled=true
+   return
+  }
+  levels.map((l,i)=>({l,i})).sort((a,b)=>b.l.height-a.l.height).forEach(({l,i})=>{
+   const name=({2160:'4K',1440:'2K',1080:'全高清',720:'高清',540:'流畅',360:'省流'})[l.height]
+   s.add(new Option(l.height?l.height+'p'+(name?' · '+name:''):Math.round(l.bitrate/1000)+' kbps',i))
+  })
+  const saved=levels.findIndex(x=>x.height===preferredHeight&&preferredHeight>0)
+  if(saved>=0){s.value=String(saved);chooseQuality(saved)}
+ })
+ s.onchange=()=>{
+  const index=Number(s.value)
+  preferredHeight=instance.levels[index]?.height||0
+  chooseQuality(index)
+ }
  hls.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)reconnect()})
-}else{v.src=url;s.hidden=true}
+}else{
+ v.src=url;s.hidden=true
+ if(c)v.addEventListener('loadedmetadata',async()=>{
+  try{
+   const response=await fetch('/api/channels',{cache:'no-store'})
+   const heights=(await response.json()).channels.find(x=>x.id===id)?.qualities
+   if(v!==$('video')||!heights||heights.length<2)return
+   for(const h of [...heights].sort((a,b)=>b-a))s.add(new Option(h+'p',h))
+   s.hidden=false
+   s.onchange=()=>{
+    preferredHeight=Number(s.value)
+    v.src=preferredHeight>0?'/select/'+id+'/'+preferredHeight+'.m3u8':url
+    v.play().catch(()=>{})
+   }
+  }catch{}
+ },{once:true})
+}
 if(!resume)hero.scrollIntoView({block:'start'})
 }
 $('input').oninput=render
