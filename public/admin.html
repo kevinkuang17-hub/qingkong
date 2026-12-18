@@ -30,9 +30,13 @@
 <div id="cdnChoices"></div><div class="empty" id="edgeEmpty" hidden>暂无符合条件的分发节点</div>
 </section>
 <section id="rules" hidden><div class="panel"><h2>按目录自动接入</h2><p>仅选择有权转播现有及后续来源的目录。新增来源检测通过后自动接入。公开目录不代表拥有转播权限，HTTP 明文传输可能被篡改。</p>
+<button type="button" id="assist">一键配置自动补源</button>
+<p>选中当前全部目录和下方三项同频道验证，保留已排除来源。核对授权范围与期限后保存，后台会持续查找、检测和切换。</p>
 <div id="scopes" class="choices"></div><div class="tools"><small id="managed"></small><button type="button" id="offScopes">关闭目录自动接入</button></div></div>
 <div class="panel"><h2>动态节点</h2><label><input type="checkbox" id="channelEdges">自动验证所选目录的同频道分发节点</label>
 <small>仅在有分发授权时开启。允许央视公网 80 → 82、8181 → 88 及广东体育、珠江、翡翠、明珠的特定 HTTPS 路径。仅跟随入口首次跳转，不永久信任新域名。</small>
+<label><input type="checkbox" id="regionalEdges">自动验证同频道卫视及港澳分发节点</label>
+<small>仅适用于已授权目录。卫视限同台编码的公网 IPv4 端口 80 → 82 或 88、82 → 81。港澳限指定 HTTPS 频道路径。不会永久添加新域名。</small>
 <label><input type="checkbox" id="autoEdges" checked>自动验证已授权央视来源的同频道动态节点（公网 IPv4 端口 82 → 81，仅限对应直播路径）</label>
 </div>
 <div class="panel"><h2>授权期限</h2><label>整组授权截止时间（本地时区）<input type="datetime-local" id="expires"></label><small id="saved"></small></div></section>
@@ -62,4 +66,4 @@
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
 <a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
 </section>
-</div></main><script src="/channels.js"></script><script src="/admin.js?v=315"></script></body></html>
+</div></main><script src="/channels.js"></script><script src="/admin.js?v=316"></script></body></html>

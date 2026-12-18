@@ -35,6 +35,27 @@ export function autoEligible(root,id){
  return isIP(root.hostname)===4&&root.protocol==='http:'&&root.port==='82'&&channel(root.pathname)===id&&!!id
 }
 const codes=new Map([['gdsports',['gdty']],['gdzj',['gdzj']],['jade',['fct','fct2','fct4k']],['pearl',['mzt']]])
+// A directory may rotate an edge, but never delegate another station.
+const regionalCodes=new Map(Object.entries({
+ gdtv:'gdws',sztv:'szws',gdbay:'nfws',hunan:'hnws',beijing:'bjws',dragon:'dfws',jiangsu:'jsws',
+ zhejiang:'zjws',sichuan:'scws',hubei:'hbws',heilongjiang:'hljws',anhui:'ahws',guangxi:'gxws',
+ guizhou:'gzws',henan:'haws',jiangxi:'jxws',liaoning:'lnws',qinghai:'qhws',shandong:'sdws',
+ tianjin:'tjws',yunnan:'ynws'
+}))
+const shortCodes=new Map(Object.entries({macau:'asam',tdmsat:'as',hoytv:'hoy2',phoenix:'fhzw',phoenixnews:'fhzx',phoenixhk:'fhhk',viutv:'viu'}))
+function regionalStation(root,target,id){
+ const short=shortCodes.get(id)
+ if(short)return !root.search&&!root.port&&/^\/[A-Za-z0-9]{5}$/.test(root.pathname)&&
+  target.protocol==='https:'&&!target.port&&!isIP(target.hostname)&&target.hostname.includes('.')&&
+  [`/163189/${short}`,`/163189/${short}/`].includes(target.pathname)
+ const code=regionalCodes.get(id)
+ if(!code||root.protocol!=='http:'||target.protocol!=='http:'||isIP(root.hostname)!==4||isIP(target.hostname)!==4)return false
+ const name=root.pathname.match(/^\/live\/([a-z]+)\.m3u8$/)?.[1]
+ if(root.search||![code,code+'hd'].includes(name))return false
+ const folder=target.port==='88'?'applive':'live'
+ const validPort=!root.port&&['82','88'].includes(target.port)||root.port==='82'&&target.port==='81'
+ return validPort&&['','hd','sd','md'].some(q=>target.pathname===`/${folder}/${code}${q}.m3u8`)
+}
 function sameStation(root,target,id){
  if(root.search)return false
  if(/^cctv\d{1,2}$/.test(id)&&root.protocol==='http:'&&target.protocol==='http:'&&isIP(root.hostname)===4&&isIP(target.hostname)===4){
@@ -55,7 +76,9 @@ export function edgeScope(s,target){
  const root=new URL(s.url)
  if(s.channelEdge&&!s.own){
   if(s.channelEdge.excluded.includes(target.origin))return
-  if(sameStation(root,target,s.channelEdge.id)){
+  if(s.channelId&&s.channelId!==s.channelEdge.id)return
+  if((s.channelEdge.standard!==false&&sameStation(root,target,s.channelEdge.id))||
+     (s.channelEdge.regional&&regionalStation(root,target,s.channelEdge.id))){
    external(target)
    return target.origin+target.pathname
   }

@@ -13,8 +13,9 @@ import {admin} from './management.mjs'
 import {relay,continuous,bufferPart,reserve} from './relay.mjs'
 import {config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
 let apkTime,apkHash
-import {appleProject,appleLink} from './ios.mjs'
+import {appleProject,appleLink,webClip} from './ios.mjs'
 const base=baseURL()
+const profile=webClip(base)
 let swiftProject
 const ipaPath='mobile/distribution/Qingkong-unsigned.ipa'
 const ipaHash=fs.existsSync(ipaPath)?createHash('sha256').update(fs.readFileSync(ipaPath)).digest('hex'):null
@@ -63,6 +64,14 @@ http.createServer(async(q,r)=>{
  if(q.method!=='GET')return r.writeHead(405).end()
  if(path==='/apps')return file(r,'public/apps.html')
  if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path)
+ if(path==='/apps/ios')return file(r,'public/install.html')
+ if(path==='/apps/install.js')return file(r,'public/install.js')
+ if(path==='/apps/Qingkong.mobileconfig'){
+  if(!profile)return r.writeHead(404).end()
+  r.setHeader('Content-Type','application/x-apple-aspen-config')
+  r.setHeader('Content-Disposition','attachment; filename="Qingkong.mobileconfig"')
+  return r.end(profile)
+ }
  if(path==='/apps/ios.ipa'){
   r.setHeader('Content-Disposition','attachment; filename="Qingkong-unsigned.ipa"')
   return file(r,ipaPath)
@@ -90,7 +99,7 @@ http.createServer(async(q,r)=>{
   const ios=appleLink(candidate)
   swiftProject??=appleProject(base)
   r.setHeader('Content-Type','application/json')
-  return r.end(JSON.stringify({android,ios,androidSize:stat?.size,ipa:ipaHash,project:!!swiftProject}))
+  return r.end(JSON.stringify({android,ios,profile:profile?base:null,androidSize:stat?.size,ipa:ipaHash,project:!!swiftProject}))
  }
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')

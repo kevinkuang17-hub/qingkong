@@ -99,7 +99,7 @@ function merge(out,id,line){
  for(const {url,until} of all){
   if(Date.parse(until)>Date.now()&&!unique.has(url))unique.set(url,{url,until})
  }
- const [head,...rest]=[...unique.values()].slice(0,6)
+ const [head,...rest]=[...unique.values()].slice(0,64)
  if(head)out[id]=rest.length?{...head,alternates:rest}:head
 }
 export function approved(items,rules,now=Date.now()){
@@ -111,7 +111,7 @@ export function approved(items,rules,now=Date.now()){
    const head=out[id]
    const line={url:url.href,until:rule.until}
    if(!head)out[id]=line
-   else if(head.url!==line.url&&(head.alternates?.length||0)<5&&!head.alternates?.some(x=>x.url===line.url)){
+   else if(head.url!==line.url&&(head.alternates?.length||0)<63&&!head.alternates?.some(x=>x.url===line.url)){
     (head.alternates??=[]).push(line)
    }
   }
@@ -214,8 +214,8 @@ export function matchProviders(items,rule,now=Date.now(),limit=6){
   if(urls.has(key))continue
   urls.add(key)
   const line={url:url.href,until:rule.until}
-  if(rule.channelEdges===true&&item.directories?.some(k=>Object.hasOwn(directoryNames,k)&&rule.directories?.includes(k))){
-   line.channelEdge={id:item.id,excluded:rule.excluded||[]}
+  if((rule.channelEdges===true||rule.regionalEdges===true)&&item.directories?.some(k=>Object.hasOwn(directoryNames,k)&&rule.directories?.includes(k))){
+   line.channelEdge={id:item.id,excluded:rule.excluded||[],standard:rule.channelEdges===true,regional:rule.regionalEdges===true}
   }
   if(rule.autoEdges!==false&&autoEligible(url,item.id))line.autoEdge=item.id
   if(rule.rotation?.[url.origin]?.length)line.rotation=rule.rotation[url.origin]

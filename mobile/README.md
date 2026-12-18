@@ -45,7 +45,13 @@ TV_DOMAIN=tv.example.com TEAM_ID=YOUR_TEAM BUNDLE_ID=com.example.tv BUILD_NUMBER
 printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/testflight.txt
 ```
 
-刷新 /apps 后会显示本地生成的 iOS 邀请二维码。用户安装 TestFlight，扫码接受邀请并确认安装。链接无效或未配置时不展示二维码。测试版本有有效期，到期前需要更新版本。分发前请确认频道、地区和平台的内容分发许可。
+/apps 的苹果二维码固定打开本站 /apps/ios 安装指南。配置有效的 TestFlight 或 App Store 链接后，引导页显示官方原生安装入口。未配置时不会引导用户直接下载未签名 IPA。测试版本有有效期，到期前需要更新版本。分发前请确认频道、地区和平台的内容分发许可。
+
+## iPhone 主屏幕入口
+
+使用系统相机重新扫描 /apps 的二维码，点击系统提示打开引导页。微信等内置浏览器请通过菜单选择 Safari 或复制地址。网页不能强制启动 Safari 或替用户批准安装。
+
+在与 TV_DOMAIN 或 TV_PUBLIC_URL 配置相符的 HTTPS 域名下，可使用 Safari 分享菜单添加到主屏幕，或手动下载 /apps/Qingkong.mobileconfig 并在系统设置中确认。该文件未签名，仅包含本站可移除的 Web Clip，无证书、设备管理、VPN 等其他载荷。它打开网页，原生客户端仍需单独签名发布。旧二维码编码的是 IPA 地址，需要用新版页面上的二维码替换。
 
 ## 直播可靠性
 
@@ -66,6 +72,6 @@ printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/test
 
 ### 获取预编译的个人签名包
 
-仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50233772019 编译，版本 1.0。该通用包不包含站点域名或 Apple 签名。用户在 /apps 选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
+仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50233772019 编译，版本 1.0。该通用包不包含站点域名或 Apple 签名。开发者在 /apps 的安装帮助中选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
 
 每次更新 mobile/ios 时会生成新的临时 Actions 构建产物。需要核对产物后再替换仓库中提供下载的版本。不要提交个人签名包、账号信息、描述文件或签名证书。

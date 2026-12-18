@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>晴空电视 · iPhone 与 iPad 安装指南</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:32px 20px;background:radial-gradient(ellipse at top,#1c363e,#0a1019 70%);min-height:100vh;color:#eff5ff;font:16px/1.65 system-ui}main{max-width:540px;margin:auto}a{color:#b4f278;text-decoration:none}h1{font-size:27px;margin:26px 0 6px}h2{font-size:19px;margin:0}section{background:#131e2d;border:1px solid #304358;padding:20px;border-radius:18px;margin:18px 0}p,li,small{color:#bfcde0;overflow-wrap:anywhere}p{margin:9px 0 15px}ol{padding-left:22px}li{margin:9px 0}button,.button{display:block;width:100%;text-align:center;border:0;background:#b1ef74;padding:11px;border-radius:12px;color:#102215;font:600 16px system-ui}small{display:block;margin-top:12px}#browser{border-color:#aa8044}#browser h2{color:#ffda92}[hidden]{display:none}
+</style></head><body><main>
+<a href="/apps">‹ 晴空电视</a><h1>iPhone · iPad 安装指南</h1>
+<section id="browser" hidden><h2>请使用 Safari 打开</h2><p>点击右上角菜单，选择「在浏览器打开」。若菜单中没有 Safari，请复制下方地址并在 Safari 中粘贴打开。</p><button id="copy">复制安装页地址</button><small id="url"></small></section>
+<section id="native" hidden><h2>安装原生客户端</h2><p>通过 Apple 官方渠道安装，支持 iOS 和 iPadOS 16 及以上。</p><a class="button" id="store"></a></section>
+<section><h2>将直播网页添加到主屏幕</h2>
+<p>在 Safari 打开<a href="/">晴空电视首页</a>，轻点「分享」→「添加到主屏幕」，也可以使用下方描述文件。</p>
+<div id="profile" hidden>
+<p>此描述文件未签名，仅添加可移除的网页快捷方式，不安装原生 App。请核对网址和描述文件内容后再安装。</p>
+<p id="site"></p>
+<a id="download" class="button" href="/apps/Qingkong.mobileconfig">下载主屏幕描述文件</a>
+<ol><li>在 Safari 弹窗中选择「允许」，下载后点「关闭」。</li><li>打开系统「设置」→「已下载描述文件」。若未显示，前往「通用」→「VPN 与设备管理」。</li><li>核对仅包含晴空电视 Web Clip，再点「安装」。如系统要求，请在系统设置中输入设备密码。</li></ol>
+<small>可在「VPN 与设备管理」中移除此描述文件。若设备不允许安装，请使用 Safari 分享菜单。</small></div>
+<small id="state">正在检查安装选项…</small></section>
+<a href="/">直接观看直播 →</a>
+</main><script src="/apps/install.js?v=1"></script></body></html>

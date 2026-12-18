@@ -15,3 +15,14 @@ test('only official invitation and App Store links can replace the native projec
  for(const link of ['https://testflight.apple.com/join/a12B','https://apps.apple.com/cn/app/id123456789'])assert.equal(appleLink(link),link)
  for(const link of ['https://testflight.apple.com.evil.example/join/a12B','https://apps.apple.com/app/id1234567?redirect=bad','javascript:alert(1)'])assert.equal(appleLink(link),null)
 })
+
+test('Apple profile is a removable web shortcut bound to the public HTTPS site',async()=>{
+ const {webClip}=await import('./ios.mjs')
+ for(const base of ['','http://tv.example','https://tv.example/x','https://user@tv.example','https://tv.example?a=b'])assert.equal(webClip(base),null)
+ const xml=webClip('https://tv.example')
+ assert.ok(xml.includes('<string>https://tv.example/</string>'))
+ assert.equal(xml.match(/<key>PayloadType<\/key>/g).length,2)
+ assert.ok(xml.includes('com.apple.webClip.managed'))
+ assert.ok(xml.includes('<key>IsRemovable</key><true/>'))
+ assert.ok(!xml.includes('ios.ipa'))
+})

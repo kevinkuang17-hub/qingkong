@@ -209,11 +209,12 @@ function providers(data,status){
  const rule=data.providers
  const playable=status.channels.filter(c=>['online','fallback','unstable'].includes(c.state)).length
  const checking=status.channels.filter(c=>c.state==='checking').length
- el('saved').textContent='已保存 · 手选 '+rule.origins.length+' 个来源 · 自动接入范围 '+data.automaticOrigins.length+' 个来源 · 匹配 '+(status.auto?.autoMatched||0)+' 台 · 全站可播 '+playable+' 台 · 检测中 '+checking+' 台 · 同频道分发 '+(rule.channelEdges&&rule.directories?.length?'已开启':'未开启')+(status.auto?.checked?' · 最近同步 '+new Date(status.auto.checked).toLocaleTimeString():'')+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
+ el('saved').textContent='已保存 · 手选 '+rule.origins.length+' 个来源 · 自动接入范围 '+data.automaticOrigins.length+' 个来源 · 匹配 '+(status.auto?.autoMatched||0)+' 台 · 全站可播 '+playable+' 台 · 检测中 '+checking+' 台 · 同频道分发 '+((rule.channelEdges||rule.regionalEdges)&&rule.directories?.length?'已开启':'未开启')+(status.auto?.checked?' · 最近同步 '+new Date(status.auto.checked).toLocaleTimeString():'')+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
  const needed=(data.report.directory?.lines||[]).filter(x=>x.needed).map(x=>[x.provider,x.needed])
  const missing=new Set(status.channels.filter(c=>!c.healthy).map(c=>c.id))
  const stamp=JSON.stringify([rule,data.candidates,needed,[...missing]])
  if(dirty||stamp===current)return
+ el('regionalEdges').checked=rule.regionalEdges===true
  el('channelEdges').checked=rule.channelEdges===true
  el('autoEdges').checked=rule.autoEdges!==false
  current=stamp
@@ -274,7 +275,14 @@ el('batch').oninput=e=>{
  if(el('providers').contains(e.target))selectOrigin(e.target.value,e.target.checked)
  preview()
 }
+el('assist').onclick=()=>{
+ for(const box of el('scopes').querySelectorAll('input'))box.checked=true
+ for(const id of ['autoEdges','channelEdges','regionalEdges'])el(id).checked=true
+ changeRules()
+ message('已勾选当前目录和同频道验证。请核对转播及分发权限后保存。')
+}
 el('offScopes').onclick=()=>{
+ el('regionalEdges').checked=false
  dirty=true
  el('channelEdges').checked=false
  for(const box of el('scopes').querySelectorAll('input'))box.checked=false
@@ -291,13 +299,13 @@ el('batch').onsubmit=e=>{
  if(!el('expires').checkValidity()||el('expires').required&&!(Date.parse(el('expires').value)>Date.now())){
   navigate('rules');el('expires').focus();return message('请设置未来的整组授权截止时间。')
  }
- if((origins.length||directories.length)&&!confirm(directories.length?'确认具备所选目录中现有及后续新增来源、手选来源的转播权限？服务器将自动接入，直到授权到期。':'确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
+ if((origins.length||directories.length)&&!confirm(directories.length?'确认具备所选目录中现有及后续新增来源、手选来源的转播权限和已勾选节点的分发权限？服务器将自动接入，直到授权到期。':'确认已获所选来源的转播权限，并自动接入这些来源后续匹配的频道？'))return
  const cdns={},rotation={}
  for(const box of el('cdnChoices').querySelectorAll('input[data-provider]:checked:enabled'))(cdns[box.dataset.provider]??=[]).push(box.value)
  for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked:enabled'))(rotation[box.dataset.rotate]??=[]).push(box.value)
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
  el('batch').inert=true
- update({action:'providers',origins,directories,excluded:[...excluded],cdns,rotation,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
+ update({action:'providers',origins,directories,excluded:[...excluded],cdns,rotation,regionalEdges:el('regionalEdges').checked,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
 }
 el('address').value=location.origin+'/live.m3u'
 el('copy').onclick=async()=>{
@@ -307,8 +315,9 @@ el('copy').onclick=async()=>{
 function showHealth(data){
  const a=data.auto
  if(a)el("auto").textContent=(a.checked?"公开目录 "+a.directories+"/"+(a.total||3)+" · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
+ if(a?.checked)el('auto').textContent+=' · 发现 '+a.discoveredLines+' 条线路 · 规则内 '+a.authorizedLines+' 条 · 待确认 '+a.pending.length+' 台 · 最近搜索 '+new Date(a.checked).toLocaleTimeString('zh-CN')
  const time=t=>t?new Date(t).toLocaleTimeString('zh-CN'):''
- el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 检测清单更新、分片格式与重复内容，未核验画面台标'
+ el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({pending:'订阅搜索中',off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 检测清单更新、分片格式与重复内容，未核验画面台标'
  const configured=data.channels.filter(x=>x.count>0).length
  const live=data.channels.filter(x=>['online','unstable','fallback'].includes(x.state)).length
  el('total').textContent=data.channels.length
@@ -334,7 +343,7 @@ function render(data,status){
  for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)}).dataset.filter=entry.height>=1080?'hd full':entry.height>=720?'hd':''
  for(const c of status.channels){
   const state={empty:'未接入',online:'正常',unstable:'连接不稳',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
-  card('diagnostics',names.get(c.id)+' · '+state,[c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')).dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad',expired:'bad'})[c.state]||c.state
+  card('diagnostics',names.get(c.id)+' · '+state,[c.timeouts?c.timeouts+' 条超时，后台轮换检测':'',c.needsGrant?c.needsGrant+' 条需分发授权':'',c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')).dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad',expired:'bad'})[c.state]||c.state
   const badge=node('span',state,'tag '+(['online','fallback'].includes(c.state)?'on':['offline','expired','unstable'].includes(c.state)?'bad':''))
   el('diagnostics').lastChild.firstChild.textContent=names.get(c.id)+'  '
   el('diagnostics').lastChild.firstChild.after(badge)

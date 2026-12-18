@@ -40,7 +40,7 @@ export function parse(text,until,origins,multi=false){
    const expiry=item.until||until
    if(!Number.isFinite(Date.parse(expiry))||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash||origins&&!origins.includes(url.origin))throw Error()
    const list=out[id]? [out[id],...out[id].alternates||[]]:[]
-   if(list.some(x=>x.url===url.href)||list.length>=6){skipped.push(key);return}
+   if(list.some(x=>x.url===url.href)||list.length>=64){skipped.push(key);return}
    const record={url:url.href,until:expiry}
    if(!out[id])out[id]=record
    else (out[id].alternates??=[]).push(record)

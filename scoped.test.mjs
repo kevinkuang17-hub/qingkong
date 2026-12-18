@@ -66,3 +66,34 @@ test('busy channels publish checking immediately and stale probes cannot undo re
  assert.equal(Object.keys(config).length,0)
  assert.equal(status().channels.filter(x=>x.state==='checking'||x.count).length,0)
 })
+
+test('regional redirects must match authorized directory, channel code and delivery port',()=>{
+ const url='http://8.8.8.8/live/gdwshd.m3u8'
+ const to=new URL('http://8.8.4.4:88/applive/gdws.m3u8?key=example')
+ const s=line('gdtv',url,{regionalEdges:true,channelEdges:false})
+ const edge=edgeScope(s,to)
+ assert.equal(edge,to.origin+to.pathname)
+ assert.ok(permitted({...s,edge},new URL('gdws/segment_42.ts',to)))
+ assert.ok(!permitted({...s,edge},new URL('szws/segment_42.ts',to)))
+ assert.equal(edgeScope(line('gdtv',url),to),undefined)
+ assert.equal(edgeScope(s,new URL('/applive/szws.m3u8',to)),undefined)
+ assert.equal(edgeScope(s,new URL('http://8.8.4.4:90/applive/gdws.m3u8')),undefined)
+ assert.equal(edgeScope(line('gdtv',url,{regionalEdges:true,excluded:[to.origin]}),to),undefined)
+ assert.throws(()=>edgeScope(s,new URL('http://10.0.0.1:88/applive/gdws.m3u8')))
+})
+
+test('subscription search reaches line seven and timeouts get periodic full probes',async()=>{
+ const {probeBudget,probeWindow}=await import('./monitor.mjs')
+ const {parse}=await import('./sources.mjs')
+ const urls=Array.from({length:9},(_,i)=>'https://tv.example/'+i+'.m3u8')
+ const {out}=parse(JSON.stringify({gdtv:urls}),until,['https://tv.example'],true)
+ const lines=[out.gdtv,...out.gdtv.alternates].map(s=>({...s,key:'list1',fromList:true}))
+ const local={key:'local',url:'https://tv.example/local.m3u8'}
+ const timeout={reason:'连接超时',failures:1,checked:Date.now()}
+ const chosen=probeWindow([local,...lines],null,s=>lines.indexOf(s)<6?timeout:null)
+ assert.ok(chosen.includes(lines[6])&&chosen.includes(local))
+ assert.equal(probeBudget(timeout,true,false),4500)
+ assert.equal(probeBudget({...timeout,failures:2},true,false),12000)
+ assert.equal(probeBudget(timeout,false,false),12000)
+ assert.equal(probeBudget(timeout,true,true),12000)
+})

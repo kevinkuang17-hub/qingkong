@@ -132,8 +132,8 @@ export async function measure(s,send=request,child=null){
   throw Error('format')
  }catch(e){return {ok:false,reason:reason(e),stage,...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
 }
-export async function recover(source,previous,send=request){
- const result=await measure(source,send)
+export async function recover(source,previous,send=request,budget=12000){
+ const result=await measure(source,send,{signal:AbortSignal.timeout(budget)})
  if(result.ok||!valid(source)||(!previous&&result.reason!=='上游跳转与频道不符')||!['上游跳转与频道不符','连接超时','连接或配置异常','HTTP 502','HTTP 503','HTTP 504','CDN 未授权','无效 HLS 清单','分片无效'].includes(result.reason))return result
  // A directory may hand out a different edge on every lookup. Test the
  // last verified entry against today's policy before dropping a live stream.
@@ -226,8 +226,26 @@ async function limited(id,pool,fn,priority=false){
 // Keep the playing route and working reserves. Use vacant slots for untested
 // directory entries, then retry due failures, oldest first. Keep cooldown
 // history outside the window until a route leaves the authorized directory.
+// Give slow single-source stations and every third retry a full probe.
+export function probeBudget(last,alternatives,primary){
+ if(primary||!alternatives||last?.ok)return 12000
+ if(!last)return 7000
+ if(last.reason!=='连接超时'||last.failures%3===2)return 12000
+ return 4500
+}
+const pooled=s=>['directory','import','local'].includes(s.key)||s.fromList
 export function probeWindow(lines,current,lookup,now=Date.now()){
- const directory=lines.filter(s=>s.key==='directory')
+ const groups=new Map(),selected=new Set()
+ for(const s of lines){
+  if(!pooled(s)){selected.add(s);continue}
+  if(!groups.has(s.key))groups.set(s.key,[])
+  groups.get(s.key).push(s)
+ }
+ for(const group of groups.values())for(const s of windowFor(group,current,lookup,now))selected.add(s)
+ return lines.filter(s=>selected.has(s))
+}
+function windowFor(lines,current,lookup,now){
+ const directory=lines
  if(directory.length<=6)return lines
  const rank=directory.map(s=>{
   const r=lookup(s)
@@ -236,8 +254,19 @@ export function probeWindow(lines,current,lookup,now=Date.now()){
   return {s,tier,time:tier===3?r.checked:0}
  })
  rank.sort((a,b)=>a.tier-b.tier||a.time-b.time)
- const selected=new Set(rank.slice(0,6).map(x=>x.s))
- return lines.filter(s=>s.key!=='directory'||selected.has(s))
+ // Do not let a single unresponsive host occupy all six new slots.
+ const selected=new Set(),hosts=new Set()
+ for(const {s,tier} of rank){
+  const host=new URL(s.url).hostname
+  if(tier>1&&(hosts.has(host)||tier>=3))continue
+  selected.add(s);hosts.add(host)
+  if(selected.size===6)break
+ }
+ for(const {s} of rank){
+  if(selected.size===6)break
+  selected.add(s)
+ }
+ return lines.filter(s=>selected.has(s))
 }
 async function probe(id,candidates){
  const lines=probeWindow(candidates,config[id],s=>checks.get(id+fingerprint(s)))
@@ -269,7 +298,8 @@ async function probe(id,candidates){
   if(!result||Date.now()-result.checked>=interval||force&&!restricted){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
-   const next=await limited(id,pool,()=>recover(s,last),!!last||force)
+   const budget=probeBudget(result,active.length>1,last)
+   const next=await limited(id,pool,()=>recover(s,last,request,budget),!!last||force)
    if(poolsById.get(id)!==pool)return
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
    result.failures=result.ok?0:(checks.get(key)?.failures||0)+1
@@ -329,6 +359,8 @@ async function probe(id,candidates){
   if(active.some(s=>s.key==='directory'))expedite()
   row.state='offline'
   const failure=(checked.find(x=>x.result.needed)||checked[0]).result
+  row.timeouts=checked.filter(x=>x.result.reason==='连接超时').length
+  row.needsGrant=checked.filter(x=>x.result.needed).length
   pool.restricted=checked.every(x=>['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(x.result.reason))
   row.reason=failure.reason
   if(failure.reason==='连接超时'&&failure.stage)row.reason=failure.stage+'连接超时'
@@ -352,10 +384,22 @@ async function probe(id,candidates){
  if((before.state||'empty')!==row.state||before.version!==row.version)console.log(new Date().toISOString(),id,row.state,row.reason||'')
  details[id]=row
 }
-async function subscription(s){
- const prev=subCache.get(s.key)
- const stamp=JSON.stringify(s)
- if(prev?.stamp===stamp&&Date.now()-prev.checked<30000)return prev
+const refreshing=new Map()
+function subscription(s){
+ const stamp=JSON.stringify(s),prev=subCache.get(s.key)
+ const existing=prev?.stamp===stamp?prev:null
+ if((!existing||Date.now()-existing.checked>=30000)&&refreshing.get(s.key)?.stamp!==stamp){
+  const job={stamp}
+  refreshing.set(s.key,job)
+  refreshSubscription(s,existing,stamp).then(record=>{
+   if(refreshing.get(s.key)===job)subCache.set(s.key,record)
+  }).catch(()=>{localError=true}).finally(()=>{
+   if(refreshing.get(s.key)===job)refreshing.delete(s.key)
+  })
+ }
+ return existing||{data:{},checked:0,pending:true}
+}
+async function refreshSubscription(s,prev,stamp){
  let data={},error
  try{
   if(new URL(s.url).protocol!=='https:'||!Array.isArray(s.origins))throw Error()
@@ -367,14 +411,13 @@ async function subscription(s){
   }catch{throw Error('list')}
   for(const entry of Object.values(data).flatMap(x=>[x,...(x.alternates||[])])){
    entry.until=new Date(Math.min(Date.parse(entry.until),Date.parse(s.until))).toISOString()
-   Object.assign(entry,{origins:s.origins,priority:s.priority,key:s.key})
+   Object.assign(entry,{fromList:true,origins:s.origins,priority:s.priority,key:s.key})
   }
  }catch(e){
   error=reason(e)
   if(prev?.stamp===stamp)data=prev.data
  }
  const record={stamp,data,reason:error,checked:Date.now()}
- subCache.set(s.key,record)
  return record
 }
 async function poll(){
@@ -395,8 +438,9 @@ async function poll(){
   }
   const subscriptions=rows.filter(s=>s.id==='subscription'&&valid(s))
   for(const k of subCache.keys())if(!subscriptions.some(s=>s.key===k))subCache.delete(k)
-  const lists=await Promise.all(subscriptions.map(subscription))
-  sync=!lists.length?'off':lists.some(l=>l.reason)?'error':'ok'
+  for(const k of refreshing.keys())if(!subscriptions.some(s=>s.key===k))refreshing.delete(k)
+  const lists=subscriptions.map(subscription)
+  sync=!lists.length?'off':lists.some(l=>l.reason)?'error':lists.some(l=>l.pending)?'pending':'ok'
   if(sync==='ok')syncedAt=Math.max(...lists.map(l=>l.checked))
   if(sync==='off')syncedAt=0
   const pools=Object.fromEntries(ids.map(id=>[id,[]]))
@@ -412,11 +456,16 @@ async function poll(){
   for(const s of rows)if(s.id!=='subscription')add({[s.id]:s},s.priority,s.key)
   for(const l of lists)add(l.data,1,'subscription')
   add(read(automatic,{}),3,'import')
-  const matched=matchProviders(candidates(),read(providers,{}),Date.now(),Infinity)
+  const found=candidates(),rule=read(providers,{})
+  const matched=matchProviders(found,rule,Date.now(),Infinity)
   add(matched,3,'directory')
   stats.approved+=stats.pending.filter(id=>matched[id]).length
   stats.pending=stats.pending.filter(id=>!matched[id])
   stats.autoMatched=Object.keys(matched).length
+  stats.discoveredLines=found.length
+  stats.authorizedLines=Object.values(matched).reduce((total,s)=>total+1+(s.alternates?.length||0),0)
+  // Missing channels should request fresh catalog data even with zero routes.
+  if(rule.directories?.length&&valid(rule)&&ids.some(id=>!pools[id].length))expedite()
   for(const id of ids){
    const unique=new Map()
    for(const line of pools[id].sort((x,y)=>x.priority-y.priority)){
@@ -430,8 +479,9 @@ async function poll(){
    const lines=pools[id]
    for(const s of lines)if(valid(s))keep.add(id+fingerprint(s))
    const stamp=JSON.stringify(lines.map(s=>[fingerprint(s),s.until,s.priority,valid(s)]))
-   if(running.get(id)?.stamp===stamp)continue
-   const job={stamp}
+   const underway=running.get(id)
+   if(underway?.stamp===stamp&&(!urgent.has(id)||underway.forced))continue
+   const job={stamp,forced:urgent.has(id)}
    running.set(id,job)
    probe(id,lines).catch(()=>{localError=true}).finally(()=>{
     if(running.get(id)===job)running.delete(id)
