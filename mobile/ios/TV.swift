@@ -165,8 +165,11 @@ struct Viewer: Decodable { let name: String }
 struct TVScreen: View {
     @StateObject private var tv = Television()
     @AppStorage("viewerSite") private var site = ""
-    @State private var query = "", name = "", password = ""
-    @State private var login = false, busy = false
+    @State private var query = ""
+    @State private var name = ""
+    @State private var password = ""
+    @State private var login = false
+    @State private var busy = false
     @Environment(\.scenePhase) var phase
     let accent = Color(red:0.70, green:0.96, blue:0.49)
     @State private var selected = "全部"
@@ -221,7 +224,24 @@ struct TVScreen: View {
         }.refreshable { await tv.refresh() }
         .onChange(of: groups) { updated in if !updated.contains(selected) { selected = "全部" } }
     }
-    var body: some View {
+    private var credentials: some View {
+                Form {
+                    Section("观看账号") {
+                        TextField("用户名", text:$name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
+                        SecureField("密码", text:$password).textContentType(.password)
+                        Button("登录观看") {
+                            busy = true
+                            Task {
+                                let ok = await tv.authenticate(["name":name,"password":password])
+                                password = ""; busy = false
+                                if ok { login = false }
+                            }
+                        }.disabled(busy || name.isEmpty || password.isEmpty)
+                        Text(tv.message).font(.caption)
+                    }
+                }.presentationDetents([.medium])
+    }
+    private var screen: some View {
         NavigationStack {
             VStack(spacing: 12) {
                 if tv.now != nil {
@@ -241,6 +261,7 @@ struct TVScreen: View {
             }
             .navigationTitle("晴空电视").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if Television.bundled.host == "localhost" && tv.user.isEmpty {
                     Button("站点") { tv.stop(); site = "" }
                 }
@@ -257,24 +278,14 @@ struct TVScreen: View {
                     else { Task { _ = await tv.authenticate(["logout":"yes"]) } }
                 }
             }
+            }
             .sheet(isPresented:$login) {
-                Form {
-                    Section("观看账号") {
-                        TextField("用户名", text:$name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
-                        SecureField("密码", text:$password).textContentType(.password)
-                        Button("登录观看") {
-                            busy = true
-                            Task {
-                                let ok = await tv.authenticate(["name":name,"password":password])
-                                password = ""; busy = false
-                                if ok { login = false }
-                            }
-                        }.disabled(busy || name.isEmpty || password.isEmpty)
-                        Text(tv.message).font(.caption)
-                    }
-                }.presentationDetents([.medium])
+                credentials
             }
         }
+    }
+    var body: some View {
+        screen
         .tint(accent)
         .task(id:phase) {
             guard phase == .active else { return }
