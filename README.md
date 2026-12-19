@@ -339,3 +339,5 @@ docker compose exec -T app node check-live.mjs --mobile cfnews hrbfilm lztour xz
 ### 核对网页是否已经上线
 
 在运行中的 Compose 项目目录执行 `git pull --ff-only origin main && sh update-web.sh tv.example`，将 tv.example 替换成实际域名。需要 Docker Compose、curl 和 sha256sum。脚本核对 app 挂载目录，重启 app，检查容器首页、域名首页及状态接口是否对应同一版本。重启会中断当前播放和登录会话。若公网校验失败，检查反向代理是否指向脚本打印的 web 端口，多实例版本是否一致，以及 CDN 是否改写 HTML 或移除 X-Qingkong-Build 响应头。校验通过后重新打开脚本输出的链接，已打开的旧页面不会自动替换运行中的脚本。
+
+如果仓库克隆在实际部署目录的下一层，请在内层仓库运行 `git pull --ff-only origin main && sh deploy-parent.sh tv.example`。脚本确认上级目录与 app 的 /app 挂载一致。外层为同源 Git 仓库时只允许干净 main 分支快进。外层没有 Git 时先在部署目录旁备份同名文件，再从内层提交导出网页和服务代码，不复制内层的环境变量、频道配置或私有数据。最后运行外层 update-web.sh 重启 app 并校验域名。
