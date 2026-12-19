@@ -53,26 +53,8 @@ export function webClip(base){
  if(!site.hostname.includes('.')||site.origin!==base)return null
  const icon=fs.readFileSync('public/touch.png').toString('base64')
  const identifier=site.hostname.split('.').reverse().join('.')+'.qingkong.webclip'
- const identity=(type,id,uuid)=>`
- <key>PayloadType</key><string>${type}</string>
- <key>PayloadVersion</key><integer>1</integer>
- <key>PayloadIdentifier</key><string>${id}</string>
- <key>PayloadDisplayName</key><string>晴空电视 · 主屏幕快捷方式</string>
- <key>PayloadUUID</key><string>${uuid}</string>`
- return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
- ${identity('Configuration',identifier,'F41F7245-CCA8-4DED-8528-57776E4F2492')}
- <key>PayloadDescription</key><string>仅将 ${base} 的直播网页添加到主屏幕，可移除。</string>
- <key>PayloadRemovalDisallowed</key><false/>
- <key>PayloadContent</key><array><dict>
- ${identity('com.apple.webClip.managed',identifier+'.shortcut','B489B30B-791D-4AC0-A9B5-88D76B96F2B0')}
- <key>Label</key><string>晴空电视</string>
- <key>URL</key><string>${base}/</string>
- <key>IsRemovable</key><true/>
- <key>FullScreen</key><true/>
- <key>Icon</key><data>${icon}</data>
- </dict></array></dict></plist>`
+ return fs.readFileSync(new URL('./webclip.plist',import.meta.url),'utf8')
+  .replaceAll('@@SPACE@@',' ').replaceAll('@@BASE@@',base).replaceAll('@@IDENTIFIER@@',identifier).replace('@@ICON@@',icon)
 }
 
 // Only the host signing job writes this atomic, verified CMS bundle.

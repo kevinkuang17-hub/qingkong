@@ -21,7 +21,7 @@ fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.j
  if(android)byId('checksum').textContent='SHA-256  '+android
  byId('apple-help').hidden=!project
  const guide=location.origin+'/apps/ios'
- show('ios',guide,ios?(iosBuild?'原生版 '+iosBuild:'原生版'):profile?'主屏幕入口':'安装帮助',ios?'扫码打开安装指南，前往 Apple 官方渠道安装。':'扫码在 Safari 打开引导页，添加直播网页到主屏幕。','打开安装指南',true)
+ show('ios',guide,ios?(iosBuild?'原生版 '+iosBuild:'原生版'):profile?'描述文件':'安装帮助',ios?'扫码打开安装指南，前往 Apple 官方渠道安装。':profile?'在 Safari 中下载签名描述文件，按系统提示添加主屏幕图标。':'扫码在 Safari 打开引导页，添加直播网页到主屏幕。','打开安装指南',true)
  if(ipa){
   byId('ipa-help').hidden=false
   byId('site').textContent=location.host

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+@@SPACE@@
+ <key>PayloadType</key><string>Configuration</string>
+ <key>PayloadVersion</key><integer>1</integer>
+ <key>PayloadIdentifier</key><string>@@IDENTIFIER@@</string>
+ <key>PayloadDisplayName</key><string>晴空电视 · 主屏幕快捷方式</string>
+ <key>PayloadUUID</key><string>F41F7245-CCA8-4DED-8528-57776E4F2492</string>
+ <key>PayloadDescription</key><string>仅将 @@BASE@@ 的直播网页添加到主屏幕，可移除。</string>
+ <key>PayloadRemovalDisallowed</key><false/>
+ <key>PayloadContent</key><array><dict>
+@@SPACE@@
+ <key>PayloadType</key><string>com.apple.webClip.managed</string>
+ <key>PayloadVersion</key><integer>1</integer>
+ <key>PayloadIdentifier</key><string>@@IDENTIFIER@@.shortcut</string>
+ <key>PayloadDisplayName</key><string>晴空电视 · 主屏幕快捷方式</string>
+ <key>PayloadUUID</key><string>B489B30B-791D-4AC0-A9B5-88D76B96F2B0</string>
+ <key>Label</key><string>晴空电视</string>
+ <key>URL</key><string>@@BASE@@/</string>
+ <key>IsRemovable</key><true/>
+ <key>FullScreen</key><true/>
+ <key>Icon</key><data>@@ICON@@</data>
+ </dict></array></dict></plist>

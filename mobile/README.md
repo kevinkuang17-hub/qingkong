@@ -79,7 +79,34 @@ printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/test
 
 没有合适的证书时，安装页只提供 Safari 分享菜单的「添加到主屏幕」。主屏幕入口打开直播网页，原生客户端另需 Apple 签名。旧二维码若仍指向 IPA，请用 /apps 页上的二维码替换。
 
-要发布已签名的 Web Clip，须准备允许 CMS 文档签名且目标设备信任的证书、配套私钥及中间证书链。脚本使用 OpenSSL 的 S/MIME 签名用途检查，拒绝只允许服务器 TLS 的证书。不要导出 Traefik 的私钥或向用户发送自签根证书。签名材料保留在宿主机仓库外，脚本只将签名结果写入 private/mobile/profile.json。
+### 使用本站域名证书签名
+
+域名签名仅用于可移除的全屏 Web Clip。域名证书由可信机构签发且允许数字签名时，脚本能生成 CMS 签名。请确认签发机构允许这个用途。OpenSSL 校验的是 TLS 证书链、主机名和签名完整性，不能保证 iOS 信任该证书签署的描述文件。如果系统提示「未验证」，请取消安装，改用 Safari 手动添加。不要安装自签根证书。
+
+在使用 systemd 的 Linux 服务器上运行，需要 Python 3.8 以上并支持 memfd_create、OpenSSL 3 和系统 CA 证书。下例中的域名须与 .env 一致，仓库目录仅管理员可写。若使用 Traefik，还需本机 Docker Compose 和原有的 edge 服务。
+
+```sh
+cd /opt/qingkong
+git pull --ff-only origin main
+docker compose restart app
+sudo bash setup-domain-profile.sh tv.example.com
+```
+
+默认先读取 /etc/letsencrypt/live/对应域名/，否则从本项目 Traefik 的 le 证书存储中查找该域名。如果证书在其他位置，可将含 fullchain.pem 和 privkey.pem 的目录作为第二个参数。私钥保持在宿主机，不能将证书目录放在项目内或挂载到播放容器。Cloudflare 托管的边缘证书无法代替本机证书和私钥。
+
+首次签名成功后，脚本将签名程序和模板复制到 /etc/qingkong，每天按服务器本地时间 03:10、15:10 重新读取证书并签名。原 Certbot 或 Traefik 继续负责证书续期。重签只更新服务器提供的下载文件。更换站点、签名脚本或模板后请重新运行安装命令。重签失败保留上一次的文件，校验过期或不匹配时停止提供下载。
+
+```sh
+systemctl list-timers qingkong-profile.timer
+sudo systemctl start qingkong-profile.service
+sudo journalctl -u qingkong-profile.service -n 15 --no-pager
+```
+
+通过 /apps/ios 使用 Safari 下载，打开设置中的「已下载描述文件」，只在系统确认签名有效且内容仅包含本站网页快捷方式时安装。停止域名自动签名可执行 `sudo systemctl disable --now qingkong-profile.timer`。如需下架，把 private/mobile/profile.json 移至仓库外保管。
+
+### 使用独立的 CMS 证书签名
+
+先停用域名签名定时器，准备允许 CMS 文档签名且目标设备信任的证书、配套私钥及中间证书链。脚本使用 OpenSSL 的 S/MIME 签名用途检查，拒绝只允许服务器 TLS 的证书。不要导出 Traefik 的私钥或向用户发送自签根证书。签名材料保留在宿主机仓库外，脚本只将签名结果写入 private/mobile/profile.json。
 
 ```sh
 cd /opt/qingkong

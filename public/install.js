@@ -12,9 +12,9 @@ fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.j
   get('store').href=ios
   get('store').textContent=ios.startsWith('https://testflight.apple.com/')?'打开 TestFlight':'打开 App Store'
  }
- get('state').textContent=ios?'':'原生客户端尚未签名发布。'
+ get('state').textContent=''
  if(profile===location.origin){
   get('profile').hidden=embedded
   get('site').textContent='快捷方式指向 '+profile
- }else get('state').textContent+=' 当前没有可验证的签名文件，请使用 Safari 分享菜单添加到主屏幕。'
+ }else get('state').textContent='本站暂未提供签名描述文件，请使用下方手动添加方式。'
 }).catch(()=>get('state').textContent='暂时无法获取发布信息，请刷新或使用 Safari 分享菜单。')
