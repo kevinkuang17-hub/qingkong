@@ -20,6 +20,7 @@ test('recognize local HLS stations while excluding unsafe labels, conflicts and 
  assert.equal(scanStations(label('廣州法治 HD'))[0].id,candidate.id)
  for(const name of ['<img src=x>新闻','广东新闻','CCTV-1','浙江新闻 [Geo-blocked]','线路测试综合'])assert.equal(scanStations(label(name)).length,0)
  for(const url of ['https://127.0.0.1/index.m3u8','https://a.example/live.m3u8?token=xx','http://a.example/t.m3u8','https://a.example/udp/t.m3u8'])assert.equal(scanStations(label(title,url)).length,0)
+ assert.equal(scanStations(label(title,'https://a.example:8443/live.m3u8?id=gzfz')).length,1)
  assert.equal(scanStations('#EXTINF:-1 tvg-name="深圳新闻",广州法治\nhttps://a.example/index.m3u8').length,0)
 })
 test('automatic probes require directory scope, then three progressing samples and viewer access',async t=>{

@@ -38,3 +38,16 @@ test('TXT groups, exact station aliases, query strings and trusted alternatives'
  assert.equal(skipped.length,2)
  assert.throws(()=>parse('广东影视,'+url,undefined))
 })
+
+test('match extended quality/carrier suffixes and common aliases',()=>{
+ const txt=[
+  'CCTV-1 [蓝光],'+url+'?a=1',
+  '廣東體育 电信 50fps,'+url+'?a=2',
+  '鳳凰衛視中文台 (原画),'+url+'?a=3',
+  '珠江台 IPv4,'+url+'?a=4',
+  'CCTV4K,'+url+'?a=5'
+ ].join('\n')
+ const {out,skipped}=parse(txt,until,[new URL(url).origin],true)
+ assert.deepEqual(Object.keys(out),['cctv1','gdsports','phoenix','gdzj'])
+ assert.deepEqual(skipped,['CCTV4K'])
+})

@@ -79,6 +79,16 @@ export function catalog(text,supplement=false,multicast=new Set()){
 export function expedite(){
  if(stats.checked)nextRun=Math.min(nextRun,Math.max(stats.checked+120000,Date.now()))
 }
+function mirrorUrls(url){
+ const list=[url]
+ const prefix=(process.env.TV_GITHUB_MIRROR||'').trim()
+ const raw=url.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/)
+ if(raw){
+  if(prefix)list.push(prefix.replace(/\/+$/,'')+'/'+url)
+  list.push(`https://cdn.jsdelivr.net/gh/${raw[1]}/${raw[2]}@${raw[3]}/${raw[4]}`)
+ }
+ return list
+}
 export async function discover(get){
  if(fetching||Date.now()<nextRun)return
  fetching=true
@@ -86,7 +96,13 @@ export async function discover(get){
   const results=await Promise.allSettled(regions.map(async region=>{
    const global=region==='global'
    const url=supplements[region]||(global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u')
-   const body=await get(url,AbortSignal.timeout(15000),global?8388608:2097152)
+   const limit=global?8388608:2097152
+   let body,lastErr
+   for(const target of mirrorUrls(url)){
+    try{body=await get(target,AbortSignal.timeout(15000),limit);break}
+    catch(e){lastErr=e}
+   }
+   if(body===undefined)throw lastErr||Error('catalog')
    const multicast=new Set()
    const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
    const stations=['regional','localtv'].includes(region)?scanStations(body):[]
@@ -230,7 +246,7 @@ export function matchProviders(items,rule,now=Date.now(),limit=6){
  const urls=new Set(),seen=new Set(),diverse=[],other=[]
  const allowed=permittedCandidates(items,rule,now)
  const priority=x=>Number(manual.has(new URL(x.url).origin))
- for(const item of allowed.sort((a,b)=>priority(b)-priority(a)||b.height-a.height)){
+ for(const item of allowed.sort((a,b)=>priority(b)-priority(a)||(b.directories?.length||0)-(a.directories?.length||0)||b.height-a.height)){
   const url=new URL(item.url)
   const key=item.id+' '+url.hostname
   if(seen.has(key))other.push(item)

@@ -5,7 +5,7 @@ import {norm,identify} from './sources.mjs'
 import {external} from './network.mjs'
 
 export const additions=[]
-const path='private/discovered.json',limit=32
+const path='private/discovered.json',limit=Math.max(8,Math.min(128,Number(process.env.TV_EXPAND_LIMIT)||32))
 const byName=new Map()
 const districts=/^(广东|广州|深圳|东莞|珠海|佛山|中山|汕头|江门|惠州|潮州|汕尾|湛江|阳江|茂名|揭阳|肇庆|清远|韶关|梅州|河源|云浮)/
 function station(title){
@@ -36,7 +36,8 @@ export function scanStations(text){
   const row=name;name=null
   try{
    const u=external(line)
-   if(u.protocol!=='https:'||u.port||u.search||u.hash||!u.pathname.endsWith('.m3u8')||/\/(udp|rtp)\//i.test(u.pathname))continue
+   const safeQuery=!u.search||/^\?id=[a-z0-9_-]{1,40}$/i.test(u.search)
+   if(u.protocol!=='https:'||!safeQuery||u.hash||!u.pathname.endsWith('.m3u8')||/\/(udp|rtp)\//i.test(u.pathname))continue
    rows.push({id:row[0],station:row,url:u.href})
   }catch{}
   if(rows.length>=500)break

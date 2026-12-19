@@ -7,6 +7,7 @@ import {channels} from './directory.mjs'
 
 const english=new Set(channels.filter(c=>c[3]===5).map(c=>c[0]))
 const sessions=new Map(),parts=new Map(),cool=new Map()
+const MAX_WINDOWS=Math.max(2,Math.min(24,Number(process.env.TV_MAX_WINDOWS)||8))
 const MB=1024*1024
 let translating=Promise.resolve(),queued=0
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -267,9 +268,9 @@ export class Window {
   return this.collect(source,send)
  }
  async collect(source,send,initial){
-  const signal=AbortSignal.timeout(6500)
   const key=fingerprint(source)
   const last=this.rows.at(-1)
+  const signal=AbortSignal.timeout(last?6500:9500)
   if(last&&last.origin!==key){
    const select=()=>align(this.rows,this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000))
    let next=select()
@@ -594,7 +595,7 @@ export async function relay(id,mode,active,pools,height=0){
  const translate=english.has(id)&&fs.existsSync('private/captions.enabled')
  if(win&&win.translate!==translate&&mode==='live'&&!win.loading){discard(win);win=null}
  if(!win){
-  if(!pool||!active||!pool.ready.length||sessions.size>=4||cool.get(id)>Date.now())return
+  if(!pool||!active||!pool.ready.length||sessions.size>=MAX_WINDOWS||cool.get(id)>Date.now())return
   win=new Window(id,translate);sessions.set(id,win)
  }
  win.touched=Date.now()
@@ -619,7 +620,7 @@ export async function relay(id,mode,active,pools,height=0){
   else await work
  }catch{
   if(!win.rows.length||Date.now()-win.updated>=35000+(win.hold||0)){
-   discard(win);cool.set(id,Date.now()+30000);return
+   discard(win);cool.set(id,Date.now()+15000);return
   }
  }
  if(!win.rows.length||win.rows.some(row=>!allowed(pools.get(id),row.origin)))return

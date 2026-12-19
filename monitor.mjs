@@ -40,7 +40,7 @@ export function qualify(next,previous,now=Date.now()){
   mark.rounds=1
   mark.advanced=now
  }else{
-  const advance=moved&&now-old.advanced>=8000&&mark.sample!==old.prior
+  const advance=moved&&now-old.advanced>=6000&&mark.sample!==old.prior
   mark.rounds=advance?Math.min(3,old.rounds+1):old.rounds
   mark.advanced=advance?now:old.advanced
   mark.prior=advance?old.sample:old.prior
@@ -126,6 +126,7 @@ export async function measure(s,send=request,child=null){
    url=new URL(master?refs[0]:refs.at(-1),url)
    if(master)continue
    stage='视频分片'
+   const segStart=performance.now()
    let repair,index=refs.length-1
    const sample=async(target,limit)=>{
     let res
@@ -164,6 +165,7 @@ export async function measure(s,send=request,child=null){
    const endpoint={host:address.hostname,playlist:base.href,segment:address.href}
    const sampleHash=size>=4096?createHash('sha256').update(sampleBytes).digest('hex'):null
    const ms=Math.max(1,Math.round(performance.now()-start))
+   const segMs=Math.max(1,Math.round(performance.now()-segStart))
    const sequence=body.match(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m)?.[1]
    const target=Number(body.match(/^#EXT-X-TARGETDURATION:(\d+)/m)?.[1]||10)
    const mark=!body.includes('#EXT-X-ENDLIST')?{
@@ -177,7 +179,7 @@ export async function measure(s,send=request,child=null){
    if(direct)entry={url:base.href,edge:s.edge,expires:listedAt+45000}
    const initial=(!i||direct)&&format==='TS'&&!repair&&body.length<=32768&&!s.own?
     {body,base:base.href,edge:s.edge,expires:listedAt+Math.min(8000,target*750)}:undefined
-   return {ok:true,ms,format,[startup]:initial,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/ms)}
+   return {ok:true,ms,format,[startup]:initial,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/segMs)}
   }
   throw Error('format')
  }catch(e){return {ok:false,reason:reason(e),stage,...(e.needed?{needed:e.needed,provider:new URL(s.url).origin}:{})}}
@@ -215,7 +217,10 @@ export function fail(id,source){
 }
 function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.autoEdge,...(s.channelEdge?[s.channelEdge]:[]),s.key])}
 export function routeCost(result){
- return (result.avgMs||result.ms||0)+(result.penalty||0)*1200
+ const base=(result.avgMs||result.ms||0)+(result.penalty||0)*1200
+ const qualityBonus=result.preferred>=1080?150:result.preferred>=720?80:0
+ const speedPenalty=result.kbps>0&&result.kbps<1200?Math.round((1200-result.kbps)*0.5):0
+ return Math.max(0,base+speedPenalty-qualityBonus)
 }
 export function uniqueRoutes(lines){
  const playlists=new Set(),segments=new Set()
@@ -266,6 +271,8 @@ export function probeDelay(result,solo){
 const running=new Map(),waiting=[],urgentWait=[],confirming=[]
 let probing=0,scheduled=false,isPublic=()=>false,publicProbes=0
 const loads=new Map()
+const MAX_PROBES=Math.max(4,Math.min(32,Number(process.env.TV_MAX_PROBES)||12))
+const WINDOW_SIZE=Math.max(4,Math.min(16,Number(process.env.TV_PROBE_WINDOW)||6))
 // Two independent entry timeouts on one host should not tie up all
 // twelve slots. Keep one background recovery probe and allow urgent work.
 export function hostHealth(){
@@ -274,11 +281,24 @@ export function hostHealth(){
   slow(host,now=Date.now()){return records.get(host)?.until>now},
   note(host,id,result,now=Date.now()){
    if(result.ok){records.delete(host);return}
-   if(result.stage!=='入口清单'||!['连接超时','HTTP 502','HTTP 503','HTTP 504','域名解析失败'].includes(result.reason))return
+   const isEntry=result.stage==='入口清单'&&['连接超时','HTTP 502','HTTP 503','HTTP 504','域名解析失败'].includes(result.reason)
+   const isMedia=['画质清单','视频分片'].includes(result.stage)&&['连接超时','HTTP 502','HTTP 503','HTTP 504'].includes(result.reason)
+   if(!isEntry&&!isMedia)return
    const old=records.get(host)
-   const shared=old&&now-old.at<45000&&old.id!==id
+   let until=old?.until||0
+   let entry=old?.entry
+   let media=old?.media&&now-old.media.at<45000?old.media:{ids:new Set(),at:now}
+   if(isEntry){
+    const shared=entry&&now-entry.at<45000&&entry.id!==id
+    if(shared)until=Math.max(until,now+30000)
+    entry={id,at:now}
+   }else{
+    media.ids.add(id)
+    media.at=now
+    if(media.ids.size>=3)until=Math.max(until,now+30000)
+   }
    records.delete(host)
-   records.set(host,{id,at:now,until:shared?now+30000:old?.until||0})
+   records.set(host,{entry,media,until})
    if(records.size>512)records.delete(records.keys().next().value)
   }
  }
@@ -288,7 +308,7 @@ const health=hostHealth()
 // monopolize the queue. Fill idle capacity even for a single-provider list.
 function dispatch(){
  scheduled=false
- while(probing<12&&(urgentWait.length||confirming.length||waiting.length)){
+ while(probing<MAX_PROBES&&(urgentWait.length||confirming.length||waiting.length)){
   // Give public channels two slots under contention, still within the
   // global limit. Idle slots remain available to all other channels.
   const priorityList=publicProbes<2&&[urgentWait,confirming,waiting].find(queue=>queue.some(job=>job.public&&
@@ -366,7 +386,7 @@ export function probeWindow(lines,current,lookup,now=Date.now()){
 }
 function windowFor(lines,current,lookup,now){
  const directory=lines
- if(directory.length<=6)return lines
+ if(directory.length<=WINDOW_SIZE)return lines
  const rank=directory.map(s=>{
   const r=lookup(s)
   const due=r&&(r.retry||now-r.checked>=retryInterval(r,false))
@@ -374,16 +394,16 @@ function windowFor(lines,current,lookup,now){
   return {s,tier,time:tier===3?r.checked:0}
  })
  rank.sort((a,b)=>a.tier-b.tier||a.time-b.time)
- // Do not let a single unresponsive host occupy all six new slots.
+ // Do not let a single unresponsive host occupy all new slots.
  const selected=new Set(),hosts=new Set()
  for(const {s,tier} of rank){
   const host=new URL(s.url).hostname
   if(tier===4||tier>1&&hosts.has(host))continue
   selected.add(s);hosts.add(host)
-  if(selected.size===6)break
+  if(selected.size===WINDOW_SIZE)break
  }
  for(const {s} of rank){
-  if(selected.size===6)break
+  if(selected.size===WINDOW_SIZE)break
   selected.add(s)
  }
  return lines.filter(s=>selected.has(s))
@@ -693,14 +713,27 @@ export function retryOffline(){
  expedite()
  return true
 }
+const catalogHttpCache=new Map()
 export async function poll(){
  if(busy)return
  busy=true
  try{
   discover(async(url,signal,limit)=>{
-   const response=await fetch(url,{signal,redirect:'error'})
+   const cached=catalogHttpCache.get(url)
+   const headers={}
+   if(cached?.etag)headers['If-None-Match']=cached.etag
+   if(cached?.modified)headers['If-Modified-Since']=cached.modified
+   const response=await fetch(url,{signal,headers,redirect:'error'})
+   if(response.status===304&&cached)return cached.body
    if(!response.ok)throw Error('catalog')
-   return readText(response,limit)
+   const body=await readText(response,limit)
+   const etag=response.headers?.get?.('etag')
+   const modified=response.headers?.get?.('last-modified')
+   if(etag||modified){
+    catalogHttpCache.set(url,{etag,modified,body})
+    if(catalogHttpCache.size>24)catalogHttpCache.delete(catalogHttpCache.keys().next().value)
+   }
+   return body
   })
   localError=false
   function read(fn,fallback){try{return fn()}catch{localError=true;return fallback}}

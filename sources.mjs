@@ -1,18 +1,19 @@
 import fs from 'node:fs'
 import {ids,channels} from './directory.mjs'
 export {ids}
+const trad='頭國際贛廈峽樂娛廣東體臺電視門資訊頻綜藝聞財經兒錄無線濟鳳灣龍寧遼貴雲賽競衛區蘇蘭漢陝魯閩滬瓊劇戲農軍奧醫聯華僑亞歐環紀實動氣導聽鄉鎮縣號碼備網絡業產學術寶慶陽陰豐義興達遠連運進選邊開關閣陸險隨雙雜離霧靜響頁順領題類風飛館馬鮮鳥鳴鴻鶴麥黃齊龜'
+const simp='头国际赣厦峡乐娱广东体台电视门资讯频综艺闻财经儿录无线济凤湾龙宁辽贵云赛竞卫区苏兰汉陕鲁闽沪琼剧戏农军奥医联华侨亚欧环纪实动气导听乡镇县号码备网络业产学术宝庆阳阴丰义兴达远连运进选边开关阁陆险随双杂离雾静响页顺领题类风飞馆马鲜鸟鸣鸿鹤麦黄齐龟'
 export function norm(s){
  return s.normalize('NFKC').toLowerCase()
-  .replace(/[頭國際贛廈峽樂娛]/g,x=>'头国际赣厦峡乐娱'['頭國際贛廈峽樂娛'.indexOf(x)])
-  .replace(/[廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭]/g,x=>'广东体育台电视澳门资讯频道综艺闻财经儿录无线济凤凰湾龙宁辽贵云赛竞卫区苏兰'['廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭'.indexOf(x)])
+  .replace(new RegExp('['+trad+']','g'),x=>simp[trad.indexOf(x)])
   .replace(/\s*\[(geo-blocked|not 24\/7)\]/gi,'')
   .replace(/\.(cn|mo|hk)(@\w+)?$/,'')
   .replace(/[\s_·-]/g,'')
-  .replace(/(?:[【(\[]?(?:高清|超清|标清|fhd|hd|sd|1080[pi]|720p|576i|1920x1080|1280x720|线路\d+|#\d+|backup|备用|備用)[】)\]]?)+$/,'')
+  .replace(/(?:[【(\[]?(?:高清|超清|标清|普清|蓝光|原画|流畅|极速|fhd|uhd|hd|sd|2k|1080[pi]|720p|576i|540p|480p|360p|1920x1080|1280x720|50fps|60fps|25fps|hevc|h265|h264|avc|ipv4|ipv6|电信|联通|移动|广电|主线|备线|路线\d+|线路\d+|源\d+|#\d+|backup|备用|備用)[】)\]]?)+$/,'')
   .replace(/\.(cn|mo|hk)(@\w+)?$/,'')
   .replace(/^中央(?:电视台)?/,'央视').replace(/^cctv0(?=\d)/,'cctv')
 }
-const aliases=new Map([['凤凰香港','phoenixhk'],['东莞综合','dgnews'],['广州竞赛体育','gzsport'],['大湾区卫视','gdbay'],['tvb翡翠台','jade'],['tvb明珠台','pearl'],['凤凰中文','phoenix'],['凤凰资讯','phoenixnews'],['澳视卫星','tdmsat'],['gdtv新闻','gdnews'],['广东新闻台','gdnews'],['广东电视台新闻频道','gdnews'],['广东新闻频道','gdnews'],['gdxw','gdnews'],['珠江频道','gdzj'],['广州电视台综合频道','gztv'],['dwenglish','dwenglish'],['nhkworldjapan','nhkworld']])
+const aliases=new Map([['凤凰香港','phoenixhk'],['凤凰卫视香港台','phoenixhk'],['东莞综合','dgnews'],['广州竞赛体育','gzsport'],['大湾区卫视','gdbay'],['tvb翡翠台','jade'],['tvb明珠台','pearl'],['凤凰中文','phoenix'],['凤凰卫视中文台','phoenix'],['凤凰资讯','phoenixnews'],['凤凰卫视资讯台','phoenixnews'],['澳视卫星','tdmsat'],['澳视澳门台','macau'],['澳门资讯台','info'],['gdtv新闻','gdnews'],['广东新闻台','gdnews'],['广东电视台新闻频道','gdnews'],['广东新闻频道','gdnews'],['gdxw','gdnews'],['珠江频道','gdzj'],['珠江台','gdzj'],['广东珠江台','gdzj'],['广东珠江频道','gdzj'],['广州电视台综合频道','gztv'],['香港viutv','viutv'],['香港hoytv','hoytv'],['dwenglish','dwenglish'],['nhkworldjapan','nhkworld'],['cgtnenglish','cgtn'],['cgtn英语','cgtn'],['euronews','euronews'],['trtworld','trtworld'],['bbcnews','bbcnews']])
 for(const [alias,id] of Object.entries({cctv4asia:'cctv4','cctv4亚洲版':'cctv4','cctv4中文国际亚洲版':'cctv4',tdmoumun:'macau',tdminformation:'info',rthktv31:'rthk31',tvbjade:'jade',tvbpearl:'pearl',guangdongsports:'gdsports',gdtvsports:'gdsports',gdty:'gdsports',广体:'gdsports',广东电视台体育频道:'gdsports',无线翡翠台:'jade',无线明珠台:'pearl',香港翡翠台:'jade',香港明珠台:'pearl',澳视资讯:'info',港台31:'rthk31'}))aliases.set(alias,id)
 for(const [id,number,title] of [['gdedu',1,'经济科教'],['gdmovie',4,'影视'],['gdkids',5,'少儿']]){
  for(const alias of ['tvs'+number,'tvs'+number+title,'南方'+title,'广东'+title+'台','广东电视台'+title+'频道']){

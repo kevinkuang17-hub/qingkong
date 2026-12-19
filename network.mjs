@@ -202,7 +202,7 @@ export async function request(value,{signal,headers={},own=false,source}={}){
  return getOnce(value,{signal,headers,own})
 }
 // Sharing short-lived origin sockets avoids a TCP/TLS handshake per fragment.
-const poolOptions={keepAlive:true,maxFreeSockets:3,timeout:15000}
+const poolOptions={keepAlive:true,keepAliveMsecs:10000,maxSockets:64,maxFreeSockets:16,timeout:20000}
 const agents={'http:':new http.Agent(poolOptions),'https:':new https.Agent(poolOptions)}
 function getOnce(value,{signal,headers,own,follow}){
  if(own)return fetch(value,{signal,headers,redirect:'error'})

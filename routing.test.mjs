@@ -165,3 +165,9 @@ test('reserve node only survives identical grants and is not used on regional de
  assert.equal(denied.reason,'上游地区限制')
  assert.equal(requests,1)
 })
+
+test('routeCost prefers higher quality and penalizes low throughput',async()=>{
+ const {routeCost}=await import('./monitor.mjs')
+ assert.ok(routeCost({ms:300,preferred:1080,kbps:5000})<routeCost({ms:300,preferred:540,kbps:5000}))
+ assert.ok(routeCost({ms:300,kbps:400})>routeCost({ms:300,kbps:3000}))
+})

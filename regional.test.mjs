@@ -75,6 +75,13 @@ test('shared entry timeouts reduce background work until recovery, without penal
  health.note('a','fsnews',timeout,30200)
  health.note('a','fsnews',{ok:true},30250)
  assert.equal(health.slow('a',30300),false)
+ // Three distinct channels failing at segment stage also mark the host slow.
+ const segTimeout={stage:'视频分片',reason:'连接超时'}
+ health.note('seg','c1',segTimeout,100)
+ health.note('seg','c2',segTimeout,150)
+ assert.equal(health.slow('seg',160),false)
+ health.note('seg','c3',segTimeout,200)
+ assert.equal(health.slow('seg',210),true)
 })
 
 test('a shared outage yields to an independent host, without delaying live checks',async()=>{
