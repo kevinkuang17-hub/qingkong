@@ -7,15 +7,16 @@
 ```sh
 cd /opt/qingkong
 git pull --ff-only origin main
-docker compose restart app
-./build-android.sh
+sh update-all.sh
 ```
 
 Android 构建使用 x86_64 Linux、Docker、curl 和能够下载 Google Android SDK 的网络。脚本读取 .env 内的 TV_DOMAIN，也可以执行 `TV_DOMAIN=你的域名 ./build-android.sh`，域名不带 https://。先阅读并接受适用的 Android SDK 许可。下载的 SDK 压缩包保存在项目同级的 qingkong-android-sdk，构建前验证 SHA-256。构建失败时已部署的服务和原 APK 保持可用。
 
 打开网站的 /apps。安卓扫码直达已签名 APK，用户核对哈希、允许浏览器安装本次下载的应用并确认安装。首次发布后务必离线备份项目同级的 qingkong-android-keys 整个目录，包括密钥和密码。不要将它们放入仓库或网站公开目录。丢失密钥后无法在原安装上覆盖升级。升级时递增 mobile/android/AndroidManifest.xml 的 versionCode 和 versionName，重跑脚本，使用原签名目录。安装包保存在 private/mobile/android.apk。构建服务器不应向非管理员开放写入。
 
-Android 8.0 起，原生 Java 界面，VideoView 播放 HLS。iOS 16 起，SwiftUI、AVPlayer 和系统播放控件。两端均支持搜索、登录、刷新、直播错误重连。每 30 秒从同一站点同步可播放频道。应用只连接构建时设置的 HTTPS 站点。没有内置第三方直播地址或管理密钥。
+Android 8.0 起，原生 Java 界面，VideoView 播放 HLS。iOS 16 起，SwiftUI、AVPlayer 和系统播放控件。两端均支持搜索、登录、刷新、直播错误重连。前台每 5 秒从同一站点同步可播放频道和观看权限。断线等待重连时，发现已恢复或线路版本变化会提前重连，正常播放不强制切换。应用只连接构建时设置的 HTTPS 站点。没有内置第三方直播地址或管理密钥。
+
+从 1.3 起，安卓根据服务器 APK 的实际构建号与哈希提示升级。iOS 仅在配置了有效的 TestFlight 或 App Store 链接，且管理员把已发布的数字构建号写入 private/mobile/ios.build 后显示更新入口。旧版本用户需首次手动安装 1.3。两端都需要用户确认安装。
 
 ## 账号与观看范围
 
@@ -68,8 +69,7 @@ cd /opt/qingkong
 cd /opt/qingkong
 git pull --ff-only origin main
 ./enable-hd.sh
-docker compose restart app
-./build-android.sh
+sh update-all.sh
 ```
 
 使用与旧 APK 相同的签名目录。安卓用户安装新版后生效。原生和 Safari 优先请求 /mobile/频道编号.m3u8，读取已缓冲的媒体清单，解码或连接失败时可改用 /safe/频道编号.m3u8。兼容模式需要 hd 服务，使用 H.264 和 AAC（有音轨时），最高 360p。直接播放的分片保留原画，网页和原生手动画质选择仍可用。未开转码时备用入口沿用原直播线路。
@@ -93,6 +93,6 @@ docker compose restart app
 
 ### 获取预编译的个人签名包
 
-仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50314157587 编译，版本 1.2。该通用包不包含站点域名或 Apple 签名。开发者在 /apps 的安装帮助中选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
+仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50430938266 编译，版本 1.3。该通用包不包含站点域名或 Apple 签名。开发者在 /apps 的安装帮助中选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
 
 每次更新 mobile/ios 时会生成新的临时 Actions 构建产物。需要核对产物后再替换仓库中提供下载的版本。不要提交个人签名包、账号信息、描述文件或签名证书。

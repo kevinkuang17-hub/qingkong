@@ -57,7 +57,7 @@ export function validate(row){
  if(id==='subscription'&&!origins.length)throw Error()
  return {id,url:url.href,until,origins,priority:row.priority===2?2:1}
 }
-export async function admin(q,r,report,status){
+export async function admin(q,r,report,status,retryOffline){
  r.setHeader('Content-Type','application/json')
  r.setHeader('Cache-Control','private, no-store')
  const fail=code=>r.writeHead(code).end('{}')
@@ -74,6 +74,7 @@ export async function admin(q,r,report,status){
    for await(const p of q){body+=p;if(body.length>32768)return fail(413)}
    const change=JSON.parse(body)
    if(['public','account'].includes(change.action))await changeAudience(change)
+   else if(change.action==='retryOffline'){if(!retryOffline())return fail(429)}
    else if(change.action==='providers')saveProviders(change)
    else{
    const rows=entries()

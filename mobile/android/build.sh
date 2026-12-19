@@ -34,6 +34,15 @@ fi
 apksigner sign --ks "$KEYDIR/android.jks" --ks-pass "file:$KEYDIR/password" --out tv.apk aligned.apk
 apksigner verify --verbose tv.apk
 aapt dump badging tv.apk | head -4 || true
+if [[ -s "$DEST/android.apk" ]]; then
+ signer(){ apksigner verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+ previous=$(signer "$DEST/android.apk")
+ [[ -n "$previous" && "$previous" = "$(signer tv.apk)" ]] || { echo '签名不同，已保留原 APK。请恢复原签名目录。'; exit 1; }
+fi
 cp tv.apk "$DEST/android.tmp"
 mv "$DEST/android.tmp" "$DEST/android.apk"
 sha256sum "$DEST/android.apk"
+code=$(aapt dump badging tv.apk | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
+[[ "$code" =~ ^[0-9]+$ ]]
+printf '%s %s\n' "$code" "$(sha256sum tv.apk | cut -d' ' -f1)" > "$DEST/build.tmp"
+mv "$DEST/build.tmp" "$DEST/android.build"

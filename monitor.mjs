@@ -176,7 +176,9 @@ export async function measure(s,send=request,child=null){
 }
 export async function recover(source,previous,send=request,budget=12000){
  const result=await measure(source,send,{signal:AbortSignal.timeout(budget)})
- if(result.ok||!valid(source)||(!previous&&result.reason!=='上游跳转与频道不符')||!['上游跳转与频道不符','连接超时','连接或配置异常','HTTP 502','HTTP 503','HTTP 504','CDN 未授权','无效 HLS 清单','分片无效'].includes(result.reason))return result
+ const missing=['HTTP 404','HTTP 410'].includes(result.reason)&&previous?.entry?.expires>Date.now()
+ if(result.ok||!valid(source)||(!previous&&result.reason!=='上游跳转与频道不符'))return result
+ if(!missing&&!['上游跳转与频道不符','连接超时','连接或配置异常','HTTP 502','HTTP 503','HTTP 504','CDN 未授权','无效 HLS 清单','分片无效'].includes(result.reason))return result
  // A directory may hand out a different edge on every lookup. Test the
  // last verified entry against today's policy before dropping a live stream.
  for(const entry of [previous?.entry,previous?.reserveEdge]){
@@ -185,10 +187,10 @@ export async function recover(source,previous,send=request,budget=12000){
   const pinned=await measure(source,(url,options)=>send(url.href===source.url?new URL(entry.url):url,{
    ...options,source:entry.edge?{...source,edge:entry.edge}:source
   }))
-  if(['上游地区限制','上游访问受限'].includes(pinned.reason))return pinned
+  if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(pinned.reason))return pinned
   if(pinned.ok)return {...pinned,[verified]:{...entry,...pinned[verified],expires:Date.now()+45000},repair:'新节点异常，原节点复测通过'}
  }
- if(!valid(source)||result.reason==='连接超时')return result
+ if(missing||!valid(source)||result.reason==='连接超时')return result
  const retry=await measure(source,send)
  if(retry.reason==='上游地区限制')return retry
  return retry.ok?{...retry,repair:retry.repair||'重试后恢复'}:result
@@ -253,7 +255,7 @@ export function probeDelay(result,solo){
  return Math.min(solo&&result.reason==='连接超时'?45000:120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
 }
 // Bound actual network work, not the number of channels with up-to-date policy.
-const running=new Map(),waiting=[],urgentWait=[]
+const running=new Map(),waiting=[],urgentWait=[],confirming=[]
 let probing=0,scheduled=false
 const loads=new Map()
 // Two independent entry timeouts on one host should not tie up all
@@ -278,8 +280,8 @@ const health=hostHealth()
 // monopolize the queue. Fill idle capacity even for a single-provider list.
 function dispatch(){
  scheduled=false
- while(probing<12&&(urgentWait.length||waiting.length)){
-  const list=urgentWait.length?urgentWait:waiting
+ while(probing<12&&(urgentWait.length||confirming.length||waiting.length)){
+  const list=urgentWait.length?urgentWait:confirming.length?confirming:waiting
   let index=-1,min=Infinity
   for(let i=0;i<list.length;i++){
    const n=loads.get(list[i].host)||0
@@ -294,13 +296,23 @@ function dispatch(){
   resolve()
  }
 }
-async function limited(id,pool,source,fn,priority=false){
+async function limited(id,pool,source,fn,priority=false,waitMs=0){
  const host=new URL(source.url).hostname
- await new Promise(resolve=>{
-  const list=priority?urgentWait:waiting
-  list.push({host,resolve})
+ const acquired=await new Promise(resolve=>{
+  const list=priority==='confirm'?confirming:priority?urgentWait:waiting
+  // Never hold the active check cycle behind a long backup queue.
+  let timer
+  const job={host,resolve:()=>{clearTimeout(timer);resolve(true)}}
+  list.push(job)
+  if(waitMs)timer=setTimeout(()=>{
+   const pos=list.indexOf(job)
+   if(pos<0)return
+   list.splice(pos,1)
+   resolve(false)
+  },waitMs)
   if(!scheduled){scheduled=true;queueMicrotask(dispatch)}
  })
+ if(!acquired)return null
  try{
   if(poolsById.get(id)===pool&&valid(source)){
    const result=await fn(health.slow(host))
@@ -342,7 +354,7 @@ function windowFor(lines,current,lookup,now){
  if(directory.length<=6)return lines
  const rank=directory.map(s=>{
   const r=lookup(s)
-  const due=r&&now-r.checked>=probeDelay(r,false)
+  const due=r&&(r.retry||now-r.checked>=retryInterval(r,false))
   const tier=s.url===current?.url?0:r?.ok||r?.pending?1:!r?2:due?3:4
   return {s,tier,time:tier===3?r.checked:0}
  })
@@ -361,6 +373,26 @@ function windowFor(lines,current,lookup,now){
  }
  return lines.filter(s=>selected.has(s))
 }
+// A rotating provider can send the second admission check to a broken
+// node. Recheck the already validated endpoint under the same grant.
+export function admissionEntry(result,now=Date.now()){
+ const entry=result?.[verified]
+ return (result?.pending||result?.ok)&&entry?.expires>now?{entry}:null
+}
+export function retryInterval(result,solo){
+ if(result?.reason==='HTTP 429')return 300000
+ if(['HTTP 404','HTTP 410','CDN 未授权','上游地址已失效','上游跳转与频道不符'].includes(result?.reason)&&result.failures>=2)
+  return 180000
+ return probeDelay(result,solo)
+}
+// Keep slow catalog searches out of the next validation round. Each pass
+// still processes all cached outcomes and keeps the other routes for later.
+export function backgroundLimit(results,forced){
+ if(forced)return Infinity
+ if(results.some(r=>r?.pending))return 0
+ if(results.some(r=>r?.ok))return 1
+ return 2
+}
 async function probe(id,candidates){
  const eligible=candidates.filter(valid)
  const lines=probeWindow(eligible,config[id],s=>checks.get(id+fingerprint(s)))
@@ -374,7 +406,9 @@ async function probe(id,candidates){
  poolsById.set(id,pool)
  const force=urgent.delete(id)
  const checked=[]
- if(active.length&&!config[id]&&(old||before.count!==active.length||active.some(s=>!checks.has(id+fingerprint(s)))))details[id]={state:'checking',count:active.length}
+ if(active.length&&!config[id]&&(old||before.count!==active.length))details[id]={state:'checking',count:active.length}
+ const cached=s=>checks.get(id+fingerprint(s))
+ let allowance=backgroundLimit(active.map(cached),force)
  const score=s=>{
   if(s.url===old?.url)return -3
   const r=checks.get(id+fingerprint(s))
@@ -394,17 +428,29 @@ async function probe(id,candidates){
   const s=queue.shift()
   const key=id+fingerprint(s)
   let result=checks.get(key)
-  const restricted=['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result?.reason)
+  const restricted=['HTTP 429','上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result?.reason)
   const solo=active.length===1||before.healthy===1||before.state==='offline'&&active.every(line=>new URL(line.url).hostname===new URL(s.url).hostname)
-  const interval=probeDelay(result,solo)
-  if(!result||Date.now()-result.checked>=interval||force&&!restricted){
+  const interval=retryInterval(result,solo)
+  if(!result||result.retry||Date.now()-result.checked>=interval||force&&!restricted){
+   const primary=old&&fingerprint(old)===fingerprint(s)
+   const background=!primary&&!result?.pending&&!result?.ok
+   if(background&&allowance<=0){
+    checked.push({source:s,result:result||{ok:false,deferred:true,reason:'等待轮检'}})
+    continue
+   }
+   if(background)allowance--
    const streak=result?.streak||0,penalty=result?.penalty||0
-   const last=old&&fingerprint(old)===fingerprint(s)?old:null
+   const last=primary?old:null
    const next=await limited(id,pool,s,slow=>{
-    const normal=probeBudget(result,active.length>1,last)
-    const quick=slow&&!force&&!last&&!result?.ok&&(result?.failures||0)%3!==2
-    return recover(s,last,request,quick?Math.min(3500,normal):normal)
-   },!!last||force)
+    const normal=probeBudget(result,active.length>1,last||result?.pending)
+    const quick=slow&&!force&&!last&&!result?.pending&&!result?.ok&&(result?.failures||0)%3!==2
+    return recover(s,last||admissionEntry(result),request,quick?Math.min(3500,normal):normal)
+   },last||force?true:result?.pending||result?.ok?'confirm':false,
+     old&&background&&!force?9000:0)
+   if(!next){
+    checked.push({source:s,result:result||{ok:false,deferred:true,reason:'等待轮检'}})
+    continue
+   }
    if(poolsById.get(id)!==pool)return
    result={...qualify(next,result),id,key:s.key,checked:Date.now()}
    result.failures=result.ok||result.pending?0:(checks.get(key)?.failures||0)+1
@@ -412,6 +458,7 @@ async function probe(id,candidates){
    result.streak=result.ok?streak+1:0
    result.penalty=Math.min(6,penalty*0.7+(result.ok||result.pending?0:2))
    checks.set(key,result)
+   if(result.pending&&!force)allowance=0
   }
   checked.push({source:s,result})
   // Publish a verified replacement without waiting for unrelated timeouts.
@@ -455,7 +502,7 @@ async function probe(id,candidates){
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
   .map(x=>({...x.source,confirmedAt:x.result[progress].advanced,[startup]:x.result[startup],entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
- const row={queued,state:candidates.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
+ const row={queued,state:candidates.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked||0))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)
@@ -468,7 +515,8 @@ async function probe(id,candidates){
   if(active.some(s=>s.key==='directory'))expedite()
   const verifying=checked.find(x=>x.result.pending)
   row.state=verifying?'checking':'offline'
-  const failure=(verifying||checked.find(x=>x.result.needed)||checked[0]).result
+  const failure=(verifying||checked.find(x=>x.result.needed)||checked.find(x=>!x.result.deferred)||checked[0]).result
+  row.deferred=checked.filter(x=>x.result.deferred).length
   row.timeouts=checked.filter(x=>x.result.reason==='连接超时').length
   row.needsGrant=checked.filter(x=>x.result.needed).length
   pool.restricted=checked.every(x=>['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(x.result.reason))
@@ -530,7 +578,20 @@ async function refreshSubscription(s,prev,stamp){
  const record={stamp,data,reason:error,checked:Date.now()}
  return record
 }
-async function poll(){
+let nextRepair=0
+export function retryOffline(){
+ const now=Date.now()
+ if(nextRepair>now)return false
+ nextRepair=now+60000
+ for(const result of checks.values()){
+  if(details[result.id]?.state!=='offline'||result.ok||result.pending)continue
+  if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403','HTTP 429'].includes(result.reason))continue
+  result.retry=true
+ }
+ expedite()
+ return true
+}
+export async function poll(){
  if(busy)return
  busy=true
  try{

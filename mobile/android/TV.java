@@ -17,7 +17,9 @@ public class TV extends Activity {
  final ExecutorService net=Executors.newSingleThreadExecutor();
  volatile String cookie="";
  String current="",title="",filter="";
- boolean visible,busy;
+ boolean visible,busy,offline,reconnecting;
+ String lastVersion="";
+ int accountRevision,notified;
  int retry,generation;
  TextView status;
  Button account,quality;
@@ -67,7 +69,7 @@ public class TV extends Activity {
    public void onTextChanged(CharSequence s,int a,int b,int c){filter=s.toString().trim().toLowerCase(Locale.ROOT);render();list.setSelection(0);}
    public void afterTextChanged(Editable e){}public void beforeTextChanged(CharSequence s,int a,int b,int c){}
   });
-  list.setOnItemClickListener((p,v,i,l)->{JSONObject x=shown.get(i);preferred=0;current=x.optString("id");title=x.optString("name");retry=0;play();});
+  list.setOnItemClickListener((p,v,i,l)->{JSONObject x=shown.get(i);preferred=0;offline=false;lastVersion=x.optString("version");current=x.optString("id");title=x.optString("name");retry=0;play();});
  }
  void render(){
   shown.clear();
@@ -96,7 +98,7 @@ public class TV extends Activity {
  }
  void play(){
   if(!visible||current.isEmpty())return;
-  final int id=++generation;
+  reconnecting=false;final int id=++generation;
   quality.setText(preferred==0?"自动":preferred+"p");quality.setVisibility(View.GONE);
   player.stopPlayback();status.setText(title+"  ·  正在连接");render();
   Map<String,String> headers=new HashMap<>();if(!cookie.isEmpty())headers.put("Cookie",cookie);
@@ -109,13 +111,13 @@ public class TV extends Activity {
  }
  void reconnect(int id){
   if(id!=generation||!visible)return;
-  int next=++generation;int delay=Math.min(20,1<<Math.min(5,retry++));
+  reconnecting=true;int next=++generation;int delay=Math.min(20,1<<Math.min(5,retry++));
   status.setText(title+"  ·  "+delay+" 秒后重连");
   ui.postDelayed(()->{if(generation==next)play();},delay*1000L);
  }
  JSONObject api(String path,JSONObject body)throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL(Site.URL+path).openConnection();
-  c.setConnectTimeout(9000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);
+  c.setUseCaches(false);c.setConnectTimeout(9000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);
   try{
    if(!cookie.isEmpty())c.setRequestProperty("Cookie",cookie);
    if(body!=null){
@@ -131,19 +133,50 @@ public class TV extends Activity {
   }finally{c.disconnect();}
  }
  void fetch(){
-  if(busy)return;busy=true;
+  if(busy||!account.isEnabled())return;busy=true;final int rev=accountRevision;
   net.execute(()->{
    try{
-    JSONArray rows=api("/api/channels",null).getJSONArray("channels");
+    JSONObject response=api("/api/channels",null);
+    JSONArray rows=response.getJSONArray("channels");
     ui.post(()->{
-     busy=false;channels=rows;quality.setVisibility(levels().length()>1?View.VISIBLE:View.GONE);
-     boolean keep=false;for(int i=0;i<rows.length();i++)if(rows.optJSONObject(i).optString("id").equals(current))keep=true;
+     busy=false;
+     if(rev!=accountRevision||isDestroyed())return;
+     if(response.optString("viewer").isEmpty()){cookie="";account.setText("登录");}
+     if(visible)offerUpdate(response.optInt("androidBuild"));
+     channels=rows;quality.setVisibility(levels().length()>1?View.VISIBLE:View.GONE);
+     boolean keep=false;
+     for(int i=0;i<rows.length();i++){
+      JSONObject row=rows.optJSONObject(i);
+      if(!current.equals(row.optString("id")))continue;
+      keep=true;
+      boolean available=row.optBoolean("available");
+      String version=row.optString("version","");
+      boolean changed=!lastVersion.isEmpty()&&!version.isEmpty()&&!lastVersion.equals(version);
+      if(available){
+       if(visible&&reconnecting&&(offline||changed)){retry=0;play();}
+       lastVersion=version;
+      }
+      offline=!available;
+      break;
+     }
      if(!keep&&!current.isEmpty()){generation++;player.stopPlayback();current="";}
      render();
      if(current.isEmpty())status.setText(shown.isEmpty()?"暂无可播频道，请登录或刷新":"选择频道开始观看");
     });
    }catch(Exception e){ui.post(()->{busy=false;status.setText("同步失败，稍后自动重试");});}
   });
+ }
+ void offerUpdate(int build){
+  if(build<=notified||isFinishing())return;
+  try{
+   if(build<=getPackageManager().getPackageInfo(getPackageName(),0).versionCode)return;
+   notified=build;
+   new AlertDialog.Builder(this).setTitle("晴空电视有新版本").setMessage("频道与观看权限已自动同步。可前往下载页安装新版。")
+    .setNegativeButton("稍后",null).setPositiveButton("前往更新",(d,w)->{
+     try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(Site.URL+"/apps")));}
+     catch(android.content.ActivityNotFoundException e){status.setText("请使用浏览器打开 "+Site.URL+"/apps");}
+    }).show();
+  }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
  }
  void auth(){
   if(!cookie.isEmpty()){submit(null,null);return;}
@@ -153,7 +186,7 @@ public class TV extends Activity {
   new AlertDialog.Builder(this).setTitle("观看账号").setView(layout).setNegativeButton("取消",null).setPositiveButton("登录",(d,w)->submit(u.getText().toString().trim(),p.getText().toString())).show();
  }
  void submit(String name,String pass){
-  account.setEnabled(false);
+  accountRevision++;account.setEnabled(false);
   net.execute(()->{
    try{
     api("/api/session",name==null?new JSONObject().put("logout",true):new JSONObject().put("name",name).put("password",pass));
@@ -162,7 +195,7 @@ public class TV extends Activity {
    }catch(Exception e){ui.post(()->{account.setEnabled(true);status.setText("操作失败，请检查网络或账号");});}
   });
  }
- final Runnable poll=new Runnable(){public void run(){if(visible){fetch();ui.postDelayed(this,30000);}}};
+ final Runnable poll=new Runnable(){public void run(){if(visible){fetch();ui.postDelayed(this,5000);}}};
  protected void onStart(){super.onStart();visible=true;poll.run();play();}
  protected void onStop(){visible=false;generation++;ui.removeCallbacks(poll);player.stopPlayback();super.onStop();}
  protected void onDestroy(){net.shutdownNow();super.onDestroy();}

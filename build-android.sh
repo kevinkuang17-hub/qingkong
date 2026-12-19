@@ -6,6 +6,10 @@ domain=${TV_DOMAIN:-$(sed -n 's/^TV_DOMAIN=//p' .env | head -1)}
 umask 077
 mkdir -p private/mobile
 keydir=${TV_SIGN_DIR:-"$(dirname "$PWD")/qingkong-android-keys"}
+if [ -s private/mobile/android.apk ] && { [ ! -s "$keydir/android.jks" ] || [ ! -s "$keydir/password" ]; }; then
+ echo '缺少原安卓签名材料，保留已发布 APK。请检查 TV_SIGN_DIR。' >&2
+ exit 1
+fi
 mkdir -p "$keydir"
 cache=${TV_SDK_CACHE:-"$(dirname "$PWD")/qingkong-android-sdk"}
 mkdir -p "$cache"

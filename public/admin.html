@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/admin.css?v=322"></head><body>
+<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/admin.css?v=323"></head><body>
 <output id="message" role="status"></output>
 <div id="login"><div class="panel"><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><h1>登录管理控制台</h1><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" placeholder="请输入管理密钥" required></label><button type="submit">进入管理</button></form><p>在服务器运行 <code>./setup-admin.sh</code> 获取密钥。刷新或关闭页面后需要重新登录。</p><a href="/">← 返回观看</a></div></div>
 <main hidden><aside><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><nav><small>自动接入</small><button data-tab="sources"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg>来源管理</button>
@@ -13,7 +13,7 @@
 </nav><a href="/">← 返回观看</a></aside>
 <div class="workspace">
 <header><h1 id="heading">来源管理</h1><div class="tools"><small id="summary"></small><button id="logout">退出登录</button></div></header>
-<div id="metrics"><div><span>频道总数</span><b id="total">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v14H3zM9 2l3 4 3-4M10 10l5 3-5 3z"/></svg></div><div><span>可播放</span><b id="live">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg></div><div><span>离线</span><b id="down">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg></div><div><span>未接入</span><b id="waiting">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg></div></div>
+<div id="metrics"><div><span>频道总数</span><b id="total">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v14H3zM9 2l3 4 3-4M10 10l5 3-5 3z"/></svg></div><div><span>可播放</span><b id="live">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg></div><div><span>离线</span><b id="down">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg></div><div><span>未接入</span><b id="waiting">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg></div><div><span>检测中</span><b id="checking">—</b></div><div><span>授权到期</span><b id="expired">—</b></div></div>
 <form id="batch" novalidate>
 <section id="sources" class="panel">
 <h2>直播来源 <span id="sourceNum"></span></h2><p>选择有转播授权的来源。取消自动选中的来源后，后续同步将持续排除它。</p>
@@ -42,7 +42,8 @@
 <div class="panel"><h2>授权期限</h2><label>整组授权截止时间（本地时区）<input type="datetime-local" id="expires"></label><small id="saved"></small></div></section>
 <footer><div><b id="dirty"></b><span id="coverage"></span></div><button type="button" id="undo">还原</button><button type="submit">保存匹配规则</button></footer></form>
 <section id="health" hidden><div class="panel"><h2 id="healthTitle">频道诊断</h2><p><span id="auto"></span><br><span id="sync"></span></p>
-<div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="healthQuery" aria-label="搜索频道、域名或 IP" placeholder="搜索频道、域名或 IP"></label><select aria-label="筛选状态" id="healthFilter"><option value="">全部状态</option><option value="good">可播放</option><option value="bad">异常频道</option><option value="empty">未接入</option><option value="checking">检测中</option></select></div>
+<div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="healthQuery" aria-label="搜索频道、域名或 IP" placeholder="搜索频道、域名或 IP"></label><select aria-label="筛选状态" id="healthFilter"><option value="">全部状态</option><option value="good">可播放</option><option value="offline">仅离线</option><option value="expired">授权到期</option><option value="bad">异常频道</option><option value="empty">未接入</option><option value="checking">检测中</option></select></div>
+<div class="toolbar"><button id="retryOffline">复测离线频道</button><button id="exportHealth">下载离线诊断</button><small>仅含频道名、检测时间、线路数量和故障原因</small></div>
 <div id="diagnostics"></div><div class="empty" id="healthEmpty" hidden>暂无符合条件的记录</div></div></section>
 <section id="lines" hidden><div class="panel"><h2 id="title">添加线路或订阅</h2>
 <form id="edit" autocomplete="off">
@@ -67,4 +68,4 @@
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
 <a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
 </section>
-</div></main><script src="/channels.js"></script><script src="/admin.js?v=322"></script></body></html>
+</div></main><script src="/channels.js"></script><script src="/admin.js?v=323"></script></body></html>

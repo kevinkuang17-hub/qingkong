@@ -11,9 +11,9 @@ import {feedPath} from './feeds.mjs'
 import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
-import {published,config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
-let apkTime,apkHash
-import {appleProject,appleLink,signedProfile} from './ios.mjs'
+import {published,config,status,startMonitor,retryOffline,report,fail,poolsById} from "./monitor.mjs"
+import {releases} from './releases.mjs'
+import {appleProject,signedProfile} from './ios.mjs'
 const base=baseURL()
 
 let swiftProject
@@ -57,7 +57,7 @@ http.createServer(async(q,r)=>{
  r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
- if(path==='/api/manage')return admin(q,r,report,()=>{const data=status();for(const c of data.channels)c.reserve=reserve(c.id);return data})
+ if(path==='/api/manage')return admin(q,r,report,()=>{const data=status();for(const c of data.channels)c.reserve=reserve(c.id);return data},retryOffline)
  if(path==='/api/pair')return pair(q,r,base)
  if(path==='/pair'||path==='/pair.js'){
   r.setHeader('Referrer-Policy','no-referrer')
@@ -95,18 +95,9 @@ http.createServer(async(q,r)=>{
   return file(r,'private/mobile/android.apk')
  }
  if(path==='/api/apps'){
-  const apk='private/mobile/android.apk',tf='private/testflight.txt'
-  const stat=fs.statSync(apk,{throwIfNoEntry:false})
-  if(stat&&stat.mtimeMs!==apkTime){
-   apkHash=createHash('sha256').update(fs.readFileSync(apk)).digest('hex')
-   apkTime=stat.mtimeMs
-  }
-  const android=stat?apkHash:null
-  const candidate=fs.existsSync(tf)?fs.readFileSync(tf,'utf8').trim():''
-  const ios=appleLink(candidate)
   swiftProject??=appleProject(base)
   r.setHeader('Content-Type','application/json')
-  return r.end(JSON.stringify({android,ios,profile:signedProfile(base)?base:null,androidSize:stat?.size,ipa:ipaHash,project:!!swiftProject}))
+  return r.end(JSON.stringify({...releases(),profile:signedProfile(base)?base:null,ipa:ipaHash,project:!!swiftProject}))
  }
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')
@@ -122,14 +113,17 @@ http.createServer(async(q,r)=>{
   return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))
  }
  if(path==='/api/channels'||path==='/live.m3u'){
-  const rows=directory(status(),accessible,base).filter(x=>user.allow(x.id)).map(x=>({...x,qualities:reserve(x.id)?.levels||[]}))
+  const snapshot=status()
+  const versions=new Map(snapshot.channels.map(c=>[c.id,c.version]))
+  const rows=directory(snapshot,accessible,base).filter(x=>user.allow(x.id)).map(x=>({...x,version:versions.get(x.id),qualities:reserve(x.id)?.levels||[]}))
   if(path==='/live.m3u'){
    r.setHeader('content-type','audio/x-mpegurl; charset=utf-8')
    r.setHeader('content-disposition','attachment; filename="qingkong.m3u"')
    return r.end(m3u(rows))
   }
   r.setHeader('content-type','application/json; charset=utf-8')
-  return r.end(JSON.stringify({viewer:user.name,total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
+  const {androidBuild,iosBuild}=releases()
+  return r.end(JSON.stringify({androidBuild,iosBuild,viewer:user.name,total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
  if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{channels:snapshot.channels}:snapshot))}
  if(path==='/api'){

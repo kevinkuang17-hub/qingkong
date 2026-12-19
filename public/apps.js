@@ -15,13 +15,13 @@ function show(id,url,status,hint,label,external=false){
   box.querySelector('.qr').innerHTML=qr.createSvgTag(6,24)
  }catch{}
 }
-fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(({android,androidSize,ios,ipa,project,profile})=>{
+fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(({android,androidSize,androidBuild,iosBuild,ios,ipa,project,profile})=>{
  const size=androidSize?' · '+(androidSize<1048576?Math.ceil(androidSize/1024)+' KB':(androidSize/1048576).toFixed(1)+' MB'):''
- show('android',android&&location.origin+'/apps/android.apk',android?'可安装':'未发布',android?'扫码下载安装包'+size+'，打开后按提示安装。':'暂未发布安卓安装包。','下载 APK')
+ show('android',android&&location.origin+'/apps/android.apk',android?'可安装':'未发布',android?(androidBuild?'构建 '+androidBuild+' · ':'')+'扫码下载安装包'+size+'，打开后按提示安装。':'暂未发布安卓安装包。','下载 APK')
  if(android)byId('checksum').textContent='SHA-256  '+android
  byId('apple-help').hidden=!project
  const guide=location.origin+'/apps/ios'
- show('ios',guide,ios?'原生版':profile?'主屏幕入口':'安装帮助',ios?'扫码打开安装指南，前往 Apple 官方渠道安装。':'扫码在 Safari 打开引导页，添加直播网页到主屏幕。','打开安装指南',true)
+ show('ios',guide,ios?(iosBuild?'原生版 '+iosBuild:'原生版'):profile?'主屏幕入口':'安装帮助',ios?'扫码打开安装指南，前往 Apple 官方渠道安装。':'扫码在 Safari 打开引导页，添加直播网页到主屏幕。','打开安装指南',true)
  if(ipa){
   byId('ipa-help').hidden=false
   byId('site').textContent=location.host

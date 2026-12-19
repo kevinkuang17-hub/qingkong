@@ -147,3 +147,7 @@ nav svg{display:none}
 .stationGrid label:has(:checked){background:#213833;color:#c9fda5}
 .stationGrid label:hover{background:#24364c}
 .stationGrid label[hidden]{display:none}
+#metrics>div:has(#down){cursor:pointer;border-color:#efb197}
+#metrics>div:has(#down):hover{background:#fff7f3}
+#metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(min-width:1250px){#metrics{grid-template-columns:repeat(6,minmax(0,1fr))}#metrics svg{width:26px;height:26px;right:10px;top:12px}}
