@@ -10,12 +10,6 @@ const supplements={
  localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u',
  regionalExtra:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u'
 }
-const companions={
- regional:[
-  'https://raw.githubusercontent.com/YanG-1989/m3u/main/Gather.m3u',
-  'https://raw.githubusercontent.com/YueChan/Live/main/IPTV.m3u'
- ]
-}
 export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang',regionalExtra:'suxuang 补充目录（仅兼容线路）'}
 const regions=Object.keys(directoryNames)
 const known=new Map([
@@ -69,11 +63,11 @@ export function catalog(text,supplement=false,multicast=new Set()){
    try{external(url)}catch{continue}
    if(contradicts(id,url)||url.hash||url.username||url.password)continue
    // Exclude tokens, nested URLs, multicast proxies and unknown scripts.
-   if(url.search&&!/^\?(?:id|ch|cid|channel)=[a-z0-9_-]{1,40}$/i.test(url.search))continue
+   if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))continue
    if(/\/(?:udp|rtp)\/|@|\.mp4$|\.flv$/i.test(url.pathname))continue
    // Some regional catalogs publish extension-based aliases. Never fetch arbitrary scripts.
    const alias=!url.search&&/^\/[a-z0-9-]{3,64}\.ctv$/i.test(url.pathname)
-   if(!alias&&!/\.m3u8?$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/){0,2}[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
+   if(!alias&&!/\.m3u8$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
    const row=item(id,url,info,Number(info.match(/(\d{3,4})p/i)?.[1]||0),true)
    result.push(row)
    continue
@@ -103,28 +97,15 @@ export async function discover(get){
    const global=region==='global'
    const url=supplements[region]||(global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u')
    const limit=global?8388608:2097152
-   const fetchOne=async src=>{
-    let text,err
-    for(const target of mirrorUrls(src)){
-     try{text=await get(target,AbortSignal.timeout(15000),limit);break}
-     catch(e){err=e}
-    }
-    if(text===undefined)throw err||Error('catalog')
-    return text
+   let body,lastErr
+   for(const target of mirrorUrls(url)){
+    try{body=await get(target,AbortSignal.timeout(15000),limit);break}
+    catch(e){lastErr=e}
    }
-   const sources=[url,...(companions[region]||[])]
-   const fetched=await Promise.allSettled(sources.map(fetchOne))
-   const bodies=fetched.filter(r=>r.status==='fulfilled').map(r=>r.value)
-   if(!bodies.length)throw fetched[0]?.reason||Error('catalog')
+   if(body===undefined)throw lastErr||Error('catalog')
    const multicast=new Set()
-   const items=[],stations=[]
-   for(const body of bodies){
-    try{
-     const parsed=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
-     items.push(...parsed)
-     if(['regional','localtv'].includes(region))stations.push(...scanStations(body))
-    }catch{}
-   }
+   const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
+   const stations=['regional','localtv'].includes(region)?scanStations(body):[]
    if(!items.length&&!stations.length)throw Error('empty directory')
    cache.set(region,{stations,multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
   }))
@@ -255,7 +236,7 @@ export function permittedCandidates(items,rule,now=Date.now()){
   try{url=external(item.url)}catch{return false}
   if(excluded.has(url.origin)||contradicts(item.id,url))return false
   if(manual.has(url.origin))return true
-  if(url.search&&!/^\?(?:id|ch|cid|channel)=[a-z0-9_-]{1,40}$/i.test(url.search))return false
+  if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))return false
   return item.directories?.some(k=>scopes.has(k))
  })
 }

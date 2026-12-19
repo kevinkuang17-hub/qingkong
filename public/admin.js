@@ -181,7 +181,7 @@ let manual=new Set(),excluded=new Set()
 const scopes=()=>Array.from(el('scopes').querySelectorAll('input:checked'),x=>x.value)
 function covered(line,dirs){
  const url=new URL(line.url)
- return (!url.search||/^\?(?:id|ch|cid|channel)=[a-z0-9_-]{1,40}$/i.test(url.search))&&line.directories?.some(k=>dirs.includes(k))
+ return (!url.search||/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))&&line.directories?.some(k=>dirs.includes(k))
 }
 function selectOrigin(origin,checked){
  if(checked){

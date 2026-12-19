@@ -248,7 +248,7 @@ export function stableChoice(checked,old,force=false){
   if((best.result.streak||0)<2)return current
   if(current.source.priority===best.source.priority){
    const oldCost=routeCost(current.result),gain=oldCost-routeCost(best.result)
-   if((best.result.streak||0)<3||gain<Math.max(350,oldCost*0.3))return current
+   if((best.result.streak||0)<3||gain<Math.max(600,oldCost*0.35))return current
   }
  }
  return best
@@ -282,24 +282,11 @@ export function hostHealth(){
   slow(host,now=Date.now()){return records.get(host)?.until>now},
   note(host,id,result,now=Date.now()){
    if(result.ok){records.delete(host);return}
-   const isEntry=result.stage==='入口清单'&&['连接超时','HTTP 502','HTTP 503','HTTP 504','域名解析失败'].includes(result.reason)
-   const isMedia=['画质清单','视频分片'].includes(result.stage)&&['连接超时','HTTP 502','HTTP 503','HTTP 504'].includes(result.reason)
-   if(!isEntry&&!isMedia)return
+   if(result.stage!=='入口清单'||!['连接超时','HTTP 502','HTTP 503','HTTP 504','域名解析失败'].includes(result.reason))return
    const old=records.get(host)
-   let until=old?.until||0
-   let entry=old?.entry
-   let media=old?.media&&now-old.media.at<45000?old.media:{ids:new Set(),at:now}
-   if(isEntry){
-    const shared=entry&&now-entry.at<45000&&entry.id!==id
-    if(shared)until=Math.max(until,now+30000)
-    entry={id,at:now}
-   }else{
-    media.ids.add(id)
-    media.at=now
-    if(media.ids.size>=3)until=Math.max(until,now+30000)
-   }
+   const shared=old&&now-old.at<45000&&old.id!==id
    records.delete(host)
-   records.set(host,{entry,media,until})
+   records.set(host,{id,at:now,until:shared?now+30000:old?.until||0})
    if(records.size>512)records.delete(records.keys().next().value)
   }
  }
@@ -449,7 +436,6 @@ export function backgroundLimit(results,forced){
  const pending=results.filter(r=>r?.pending)
  if(pending.length)return pending.some(r=>Date.now()-r[progress]?.advanced>=24000)?1:0
  if(results.some(r=>r?.ok))return 1
- if(results.filter(r=>r&&!r.ok&&!r.pending).length>=2)return 4
  return 2
 }
 // Persist only ordering hints. A restart must re-read the actual grants and
