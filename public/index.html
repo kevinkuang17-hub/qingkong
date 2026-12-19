@@ -87,6 +87,13 @@ const labels={empty:'暂无线路',checking:'线路检测中',expired:'暂停提
 function availability(c){
  const id=c[0],item=health[id]
  if(!item||item.state==='locked')return ''
+ if(item.state==='empty'){
+  if(item.reason==='仅发现组播，需转为 HLS')return '仅有组播'
+  if(item.reason==='暂无匹配线路')return '未匹配到源'
+  if(item.reason==='候选未确认')return '候选待授权'
+  if(item.reason==='目录同步中')return '目录同步中'
+ }
+ if(item.state==='offline'&&item.reason?.includes('连接超时'))return '超时 · 自动重试'
  return live.includes(id)?'直播中':labels[item.state]||'暂不可用'
 }
 function watch(c,label){

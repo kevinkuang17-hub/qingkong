@@ -76,3 +76,13 @@ test('shared entry timeouts reduce background work until recovery, without penal
  health.note('a','fsnews',{ok:true},30250)
  assert.equal(health.slow('a',30300),false)
 })
+
+test('a shared outage yields to an independent host, without delaying live checks',async()=>{
+ const {probeOrder}=await import('./monitor.mjs')
+ const health=hostHealth()
+ const failure={stage:'入口清单',reason:'HTTP 503'}
+ for(const id of ['info','macau'])health.note('a.example',id,failure)
+ const [a,b,c,d,e]=['a','a','b','b','c'].map((h,i)=>({url:'https://'+h+'.example/'+i}))
+ assert.deepEqual(probeOrder([a,b,c,d,e],null,x=>x===e?{checked:50}:null,health),[c,e,d,a,b])
+ assert.deepEqual(probeOrder([a,b,c,d,e],b,x=>x===a?{pending:true}:null,health),[b,a,c,e,d])
+})

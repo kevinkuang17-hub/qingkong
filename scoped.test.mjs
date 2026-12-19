@@ -158,3 +158,17 @@ test('ended playlists cannot displace a live backup even with readable segments'
  assert.equal(result.ok,false)
  assert.equal(result.reason,'直播已结束')
 })
+
+test('supplementary directory has a separate grant and excludes private and signed links',async()=>{
+ const {discover,candidates,matchProviders}=await import('./auto.mjs?extra328')
+ await discover(async url=>{
+  if(!url.endsWith('/ipv6.m3u'))throw Error()
+  return '#EXTM3U\n'+['https://new.example/news.m3u8','http://127.0.0.1/a.m3u8','https://new.example/live.m3u8?token=secret'].map(u=>'#EXTINF:-1,广东新闻\n'+u).join('\n')
+ })
+ const rows=candidates()
+ assert.equal(rows.length,1)
+ const rule={until:'2099-01-01',directories:['localtv']}
+ assert.deepEqual(matchProviders(rows,rule),{})
+ rule.directories=['regionalExtra']
+ assert.equal(matchProviders(rows,rule).gdnews.url,rows[0].url)
+})

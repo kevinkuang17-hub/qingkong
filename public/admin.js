@@ -333,13 +333,20 @@ function showHealth(data){
  const offline=data.channels.filter(c=>c.state==='offline')
  el('retryOffline').disabled=!offline.length
  el('exportHealth').onclick=()=>{
-  const rows=offline.map(c=>[names.get(c.id),time(c.checked),'本轮 '+c.count+' 条','候选 '+(c.queued||0)+' 条',c.lines?.join(' / ')||c.reason].join(' · '))
+  const rows=data.channels.filter(c=>!['online','fallback'].includes(c.state)).map(c=>[
+   names.get(c.id),({offline:'离线',checking:'复检中',empty:'缺源',expired:'到期'})[c.state]||c.state,
+   c.checked?time(c.checked):'',hostSummary(c),'本轮 '+(c.count||0)+' 条','候选 '+(c.queued||0)+' 条',c.reason,c.lines?.join(' / ')
+  ].filter(Boolean).join(' · '))
   const a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob([['离线 '+rows.length+' 台',...rows].join('\n')],{type:'text/plain;charset=utf-8'}))
+  a.href=URL.createObjectURL(new Blob([['待处理 '+rows.length+' 台',...rows].join('\n')],{type:'text/plain;charset=utf-8'}))
   a.download='qingkong-offline.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  }
  el('waiting').textContent=data.channels.filter(c=>c.state==='empty').length
  el('totals').textContent='目录共 '+data.channels.length+' 台 · 已配置 '+configured+' 台 · 可播放 '+live+' 台。'+(live?'':'当前播放列表为空。')
+}
+function hostSummary(c){
+ if(!c.entryHosts)return ''
+ return c.entryHosts===1&&c.count+(c.queued||0)>1?'所有线路共用 1 个入口主机，建议补充其他来源':'入口主机 '+c.entryHosts+' 个'
 }
 function render(data,status){
  showHealth(status)
@@ -358,7 +365,7 @@ function render(data,status){
  for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)}).dataset.filter=entry.height>=1080?'hd full':entry.height>=720?'hd':''
  for(const c of status.channels){
   const state={empty:'未接入',online:'正常',unstable:'连接不稳',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
-  card('diagnostics',names.get(c.id)+' · '+state,[c.timeouts?c.timeouts+' 条超时，后台轮换检测':'',c.needsGrant?c.needsGrant+' 条需分发授权':'',c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')).dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad offline',expired:'bad expired'})[c.state]||c.state
+  card('diagnostics',names.get(c.id)+' · '+state,[hostSummary(c),c.timeouts?c.timeouts+' 条超时，后台轮换检测':'',c.needsGrant?c.needsGrant+' 条需分发授权':'',c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')).dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad offline',expired:'bad expired'})[c.state]||c.state
   const badge=node('span',state,'tag '+(['online','fallback'].includes(c.state)?'on':['offline','expired','unstable'].includes(c.state)?'bad':''))
   el('diagnostics').lastChild.firstChild.textContent=names.get(c.id)+'  '
   el('diagnostics').lastChild.firstChild.after(badge)

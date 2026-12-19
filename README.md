@@ -341,3 +341,9 @@ docker compose exec -T app node check-live.mjs --mobile cfnews hrbfilm lztour xz
 在运行中的 Compose 项目目录执行 `git pull --ff-only origin main && sh update-web.sh tv.example`，将 tv.example 替换成实际域名。需要 Docker Compose、curl 和 sha256sum。脚本核对 app 挂载目录，重启 app，检查容器首页、域名首页及状态接口是否对应同一版本。重启会中断当前播放和登录会话。若公网校验失败，检查反向代理是否指向脚本打印的 web 端口，多实例版本是否一致，以及 CDN 是否改写 HTML 或移除 X-Qingkong-Build 响应头。校验通过后重新打开脚本输出的链接，已打开的旧页面不会自动替换运行中的脚本。
 
 如果仓库克隆在实际部署目录的下一层，请在内层仓库运行 `git pull --ff-only origin main && sh deploy-parent.sh tv.example`。脚本确认上级目录与 app 的 /app 挂载一致。外层为同源 Git 仓库时只允许干净 main 分支快进。外层没有 Git 时先在部署目录旁备份同名文件，再从内层提交导出网页和服务代码，不复制内层的环境变量、频道配置或私有数据。最后运行外层 update-web.sh 重启 app 并校验域名。
+
+### 地方频道缺源和超时
+
+「自动匹配」增加独立的 suxuang 补充目录。从其混合清单中只提取当前支持的公网地址，不支持 IPv6 字面地址。原目录授权不会扩展到新目录。如有对应转播权可勾选并保存，之后自动匹配与复测。入口主机数只统计域名或 IP，不保证底层线路独立。多个频道共用的主机连续超时或返回 502、503、504 时，优先验证其他主机，并保留故障主机的轮检机会。
+
+在「频道监测」下载异常诊断，可查看离线、复检、缺源与到期频道。不包含真实线路地址。仅有组播时，需在能合法接收该组播的网络内转换为 HLS，再通过授权清单接入。未匹配时可补充同频道的授权 HLS 或 M3U 订阅。

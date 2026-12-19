@@ -45,7 +45,7 @@
 <footer><div><b id="dirty"></b><span id="coverage"></span></div><button type="button" id="undo">还原</button><button type="submit">保存匹配规则</button></footer></form>
 <section id="health" hidden><div class="panel"><h2 id="healthTitle">频道诊断</h2><p><span id="auto"></span><br><span id="sync"></span></p>
 <div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="healthQuery" aria-label="搜索频道、域名或 IP" placeholder="搜索频道、域名或 IP"></label><select aria-label="筛选状态" id="healthFilter"><option value="">全部状态</option><option value="good">可播放</option><option value="offline">仅离线</option><option value="expired">授权到期</option><option value="bad">异常频道</option><option value="empty">未接入</option><option value="checking">检测中</option></select></div>
-<div class="toolbar"><button id="retryOffline">复测离线频道</button><button id="exportHealth">下载离线诊断</button><small>仅含频道名、检测时间、线路数量和故障原因</small></div>
+<div class="toolbar"><button id="retryOffline">复测离线频道</button><button id="exportHealth">下载异常诊断</button><small>仅含频道名、检测时间、线路数量和故障原因</small></div>
 <div id="diagnostics"></div><div class="empty" id="healthEmpty" hidden>暂无符合条件的记录</div></div></section>
 <section id="lines" hidden><div class="panel"><h2 id="title">添加线路或订阅</h2>
 <form id="edit" autocomplete="off">

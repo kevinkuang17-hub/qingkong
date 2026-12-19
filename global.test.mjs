@@ -11,7 +11,7 @@ test('supplement regional lists, deduplicate and keep regional variants separate
  assert.equal(identify('CCTV-4 亚洲版'),'cctv4')
  await discover(async url=>url.endsWith('.json')?global:'#EXTM3U\n#EXTINF:-1 tvg-id="TDMOuMun.mo",TDM Ou Mun\nhttps://media.example/one.m3u8')
  automatic()
- assert.equal(stats.directories,7)
+ assert.equal(stats.directories,8)
  assert.deepEqual(stats.restricted,['rthk31'])
  assert.deepEqual(candidates().map(x=>x.id).sort(),['cctv4','macau','macau'])
  const policy={origins:['https://media.example'],until:'2099-01-01'}

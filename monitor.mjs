@@ -65,7 +65,7 @@ export function status(){
  return {additions,auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
   const row=details[id]||{state:'empty'}
   const state=config[id]&&!valid(config[id])?'expired':config[id]&&!published(id)?'checking':row.state
-  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.directories<stats.total?'目录不完整，等待重试':stats.multicastOnly.includes(id)?'仅发现组播，需转为 HLS':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
+  const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.multicastOnly.includes(id)?'仅发现组播，需转为 HLS':stats.directories<stats.total?'目录不完整，等待重试':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
   return {id,...row,state,reason}
  })}
 }
@@ -274,7 +274,7 @@ export function hostHealth(){
   slow(host,now=Date.now()){return records.get(host)?.until>now},
   note(host,id,result,now=Date.now()){
    if(result.ok){records.delete(host);return}
-   if(result.reason!=='连接超时'||result.stage!=='入口清单')return
+   if(result.stage!=='入口清单'||!['连接超时','HTTP 502','HTTP 503','HTTP 504','域名解析失败'].includes(result.reason))return
    const old=records.get(host)
    const shared=old&&now-old.at<45000&&old.id!==id
    records.delete(host)
@@ -472,6 +472,21 @@ export function backupWait(primary,force,hasPrimary,deadline,now=Date.now()){
  if(primary||force||!hasPrimary)return 0
  return deadline>now?deadline-now:-1
 }
+// Spread background checks across providers before trying more aliases
+// of the same endpoint. Keep the primary and admission checks first.
+export function probeOrder(active,old,cached,health){
+ const rank=active.map(s=>{
+  const host=new URL(s.url).hostname,r=cached(s)
+  const tier=s.url===old?.url?0:r?.ok||r?.pending?1:health.slow(host)?3:2
+  return {s,host,tier,at:tier<2?0:r?.checked||0}
+ }).sort((a,b)=>a.tier-b.tier||a.at-b.at)
+ const seen=new Set()
+ for(const row of rank){
+  row.duplicate=row.tier>=2&&seen.has(row.host)
+  seen.add(row.host)
+ }
+ return rank.sort((a,b)=>a.tier-b.tier||Number(a.duplicate)-Number(b.duplicate)).map(row=>row.s)
+}
 async function probe(id,candidates){
  const deadline=Date.now()+9000
  const eligible=preferredOrder(id,candidates.filter(valid),startupOrder.get(id))
@@ -491,20 +506,8 @@ async function probe(id,candidates){
  if(active.length&&!config[id]&&(old||before.count!==active.length))details[id]={state:'checking',count:active.length}
  const cached=s=>checks.get(id+fingerprint(s))
  let allowance=backgroundLimit(active.map(cached),force)
- const score=s=>{
-  if(s.url===old?.url)return -3
-  const r=checks.get(id+fingerprint(s))
-  if(r?.ok||r?.pending)return -2
-  const cooling=health.slow(new URL(s.url).hostname)
-  return !r?(cooling?0:-1):r.checked+(cooling?45000:0)
- }
- const queue=[...active].sort((a,b)=>score(a)-score(b))
- // Start the second worker on another origin when equally ranked.
- if(queue.length>2){
-  const host=new URL(queue[0].url).hostname
-  const other=queue.findIndex(s=>score(s)===score(queue[1])&&new URL(s.url).hostname!==host)
-  if(other>1)queue.splice(1,0,...queue.splice(other,1))
- }
+ const queue=probeOrder(active,old,cached,health)
+ const coolingHosts=new Set()
  await Promise.all(Array.from({length:Math.min(2,queue.length)},async()=>{
  while(queue.length&&poolsById.get(id)===pool){
   const s=queue.shift()
@@ -516,11 +519,12 @@ async function probe(id,candidates){
   if(!result||result.retry||Date.now()-result.checked>=interval||force&&!restricted){
    const primary=old&&fingerprint(old)===fingerprint(s)
    const background=!primary&&!result?.pending&&!result?.ok
-   if(background&&allowance<=0){
+   const host=new URL(s.url).hostname
+   if(background&&(allowance<=0||!force&&health.slow(host)&&coolingHosts.has(host))){
     checked.push({source:s,result:result||{ok:false,deferred:true,reason:'等待轮检'}})
     continue
    }
-   if(background)allowance--
+   if(background){allowance--;coolingHosts.add(host)}
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=primary?old:null
    const wait=backupWait(primary,force,old,deadline)
@@ -600,7 +604,7 @@ async function probe(id,candidates){
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
   .map(x=>({...x.source,confirmedAt:x.result[progress].advanced,[startup]:x.result[startup],entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
- const row={queued,state:candidates.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked||0))||undefined}
+ const row={queued,entryHosts:new Set(eligible.map(s=>new URL(s.url).hostname)).size,state:candidates.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked||0))||undefined}
  if(best){
   const {source,result}=best
   const primaryError=checked.find(x=>!x.result.ok&&x.source.priority<source.priority)

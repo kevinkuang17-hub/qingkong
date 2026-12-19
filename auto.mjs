@@ -7,9 +7,10 @@ import {matchMeta,parse} from './sources.mjs'
 const supplements={
  free:'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
  regional:'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u',
- localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u'
+ localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u',
+ regionalExtra:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u'
 }
-export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang'}
+export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang',regionalExtra:'suxuang 补充目录（仅兼容线路）'}
 const regions=Object.keys(directoryNames)
 const known=new Map([
  ...extra.filter(row=>row[3]).map(([id,,,tag])=>[tag,id]),
