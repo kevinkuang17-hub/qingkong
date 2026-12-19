@@ -3,10 +3,6 @@ const embedded=/MicroMessenger|Weibo|QQ\/|AliApp|DingTalk|FBAN|FBAV|Instagram|By
 if(/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)document.body.classList.add('apple')
 if(embedded){
  byId('inapp').hidden=false
- byId('copyPage').onclick=async()=>{
-  try{await navigator.clipboard.writeText(location.origin+'/apps');byId('copyPage').textContent='已复制，请粘贴到系统浏览器打开'}
-  catch{byId('copyPage').textContent='请点击右上角「···」在浏览器打开'}
- }
 }
 function show(id,url,status,hint,label,external=false,qrUrl=url){
  const box=byId(id),badge=box.querySelector('span')

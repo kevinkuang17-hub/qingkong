@@ -1,11 +1,6 @@
 const get=id=>document.getElementById(id)
 const embedded=/MicroMessenger|Weibo|QQ\/|AliApp|DingTalk|FBAN|FBAV|Instagram|Bytedance|TikTok|CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent)
 get('browser').hidden=!embedded
-get('url').textContent=location.origin+'/apps/ios'
-get('copy').onclick=async()=>{
- try{await navigator.clipboard.writeText(get('url').textContent);get('copy').textContent='已复制，请切换到 Safari'}
- catch{get('copy').textContent='请长按下方地址复制'}
-}
 fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(({profile,profileSigned,ios})=>{
  if(ios){
   get('native').hidden=false
@@ -14,9 +9,12 @@ fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.j
  }
  get('state').textContent=''
  if(profile){
-  get('profile').hidden=embedded
-  get('site').textContent='快捷方式指向 '+profile+(profileSigned?'（已签名）':'（标准桌面快捷方式）')
-  get('download').textContent=profileSigned?'下载已签名描述文件':'下载描述文件（添加到主屏幕）'
-  if(!profileSigned)get('profileTip').textContent='此描述文件仅用于添加可移除的全屏网页图标。安装时系统可能提示「未验证」，属未签名快捷方式正常提示，确认域名无误后点「安装」并输入锁屏密码即可。'
+  get('profile').hidden=false
+  get('site').textContent='快捷方式指向 '+profile+(profileSigned?'（已签名验证）':'（未签名，需在服务器执行域名签名）')
+  get('download').textContent=profileSigned?'点击安装已签名描述文件':'点击安装描述文件'
+  if(embedded){
+   get('download').onclick=e=>{e.preventDefault();get('browser').scrollIntoView({behavior:'smooth',block:'center'});get('profileTip').textContent='微信内无法直接触发系统安装弹窗，请点右上角「···」选择「在 Safari 中打开」后再点此按钮。'}
+  }
+  if(!profileSigned)get('profileTip').textContent='此描述文件用于添加可移除的全屏桌面图标。若系统提示「未签名」，确认域名无误后点「安装」并输入锁屏密码即可。'
  }else get('state').textContent='当前站点未启用 HTTPS 域名，无法生成描述文件，请使用下方 Safari 手动添加方式。'
 }).catch(()=>get('state').textContent='暂时无法获取发布信息，请刷新或使用 Safari 分享菜单。')
