@@ -171,3 +171,12 @@ test('routeCost prefers higher quality and penalizes low throughput',async()=>{
  assert.ok(routeCost({ms:300,preferred:1080,kbps:5000})<routeCost({ms:300,preferred:540,kbps:5000}))
  assert.ok(routeCost({ms:300,kbps:400})>routeCost({ms:300,kbps:3000}))
 })
+
+test('anyEdge permits public CDN edges while blocking private IPs, downgrades and exclusions',()=>{
+ const autoHttps={url:'https://tv.example/live.m3u8',anyEdge:{excluded:['https://blocked.example']}}
+ assert.equal(permitted(autoHttps,new URL('https://cdn-other.example/seg.ts')),true)
+ assert.equal(permitted(autoHttps,new URL('http://cdn-other.example/seg.ts')),false)
+ assert.equal(permitted(autoHttps,new URL('https://blocked.example/seg.ts')),false)
+ assert.equal(permitted(autoHttps,new URL('https://127.0.0.1/seg.ts')),false)
+ assert.equal(permitted(autoHttps,new URL('https://10.0.0.1/seg.ts')),false)
+})

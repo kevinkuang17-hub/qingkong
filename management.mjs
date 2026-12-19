@@ -27,6 +27,7 @@ export function saveProviders(change){
  rule.autoEdges=(change.autoEdges??existing.autoEdges)!==false
  rule.channelEdges=(change.channelEdges??existing.channelEdges)===true
  rule.regionalEdges=(change.regionalEdges??existing.regionalEdges)===true
+ rule.anyEdge=(change.anyEdge??existing.anyEdge)===true
  rule.rotation={}
  const active=new Set([...rule.origins,...permittedCandidates(items,rule).map(x=>new URL(x.url).origin)])
  for(const origin of active){

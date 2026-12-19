@@ -220,7 +220,7 @@ function providers(data,status){
  const rule=data.providers
  const playable=status.channels.filter(c=>['online','fallback','unstable'].includes(c.state)).length
  const checking=status.channels.filter(c=>c.state==='checking').length
- el('saved').textContent='已保存 · 手选 '+rule.origins.length+' 个来源 · 自动接入范围 '+data.automaticOrigins.length+' 个来源 · 匹配 '+(status.auto?.autoMatched||0)+' 台 · 全站可播 '+playable+' 台 · 检测中 '+checking+' 台 · 同频道分发 '+((rule.channelEdges||rule.regionalEdges)&&rule.directories?.length?'已开启':'未开启')+(status.auto?.checked?' · 最近同步 '+new Date(status.auto.checked).toLocaleTimeString():'')+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
+ el('saved').textContent='已保存 · 手选 '+rule.origins.length+' 个来源 · 自动接入范围 '+data.automaticOrigins.length+' 个来源 · 匹配 '+(status.auto?.autoMatched||0)+' 台 · 全站可播 '+playable+' 台 · 检测中 '+checking+' 台 · 全自动分发 '+(rule.anyEdge?'已开启':(rule.channelEdges||rule.regionalEdges)&&rule.directories?.length?'部分开启':'未开启')+(status.auto?.checked?' · 最近同步 '+new Date(status.auto.checked).toLocaleTimeString():'')+(rule.until&&Date.parse(rule.until)<=Date.now()?' · 已到期':'')
  const needed=(data.report.directory?.lines||[]).filter(x=>x.needed).map(x=>[x.provider,x.needed])
  const missing=new Set(status.channels.filter(c=>!c.healthy).map(c=>c.id))
  const stamp=JSON.stringify([rule,data.candidates,needed,[...missing]])
@@ -229,6 +229,7 @@ function providers(data,status){
  el('regionalEdges').checked=rule.regionalEdges===true
  el('channelEdges').checked=rule.channelEdges===true
  el('autoEdges').checked=rule.autoEdges!==false
+ el('anyEdge').checked=rule.anyEdge===true
  current=stamp
  manual=new Set(rule.origins)
  excluded=new Set(rule.excluded||[])
@@ -289,14 +290,19 @@ el('batch').oninput=e=>{
 }
 el('assist').onclick=()=>{
  for(const box of el('scopes').querySelectorAll('input'))box.checked=true
- for(const id of ['autoEdges','channelEdges','regionalEdges','expandStations'])el(id).checked=true
+ for(const id of ['autoEdges','channelEdges','regionalEdges','anyEdge','expandStations'])el(id).checked=true
+ if(!el('expires').value||!(Date.parse(el('expires').value)>Date.now())){
+  const nextYear=new Date(Date.now()+365*86400000)
+  el('expires').value=new Date(nextYear.getTime()-nextYear.getTimezoneOffset()*60000).toISOString().slice(0,16)
+ }
  changeRules()
- message('已勾选当前目录和同频道验证。请核对转播及分发权限后保存。')
+ message('已开启全自动模式（含全部目录、公网 CDN 自动放行及 1 年有效期），请点击底部「保存匹配规则」生效。')
 }
 el('offScopes').onclick=()=>{
  el('regionalEdges').checked=false
  dirty=true
  el('channelEdges').checked=false
+ el('anyEdge').checked=false
  for(const box of el('scopes').querySelectorAll('input'))box.checked=false
  preview()
 }
@@ -317,7 +323,7 @@ el('batch').onsubmit=e=>{
  for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked:enabled'))(rotation[box.dataset.rotate]??=[]).push(box.value)
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
  el('batch').inert=true
- update({action:'providers',expand:el('expandStations').checked,origins,directories,excluded:[...excluded],cdns,rotation,regionalEdges:el('regionalEdges').checked,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
+ update({action:'providers',expand:el('expandStations').checked,origins,directories,excluded:[...excluded],cdns,rotation,regionalEdges:el('regionalEdges').checked,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,anyEdge:el('anyEdge').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
 }
 el('address').value=location.origin+'/live.m3u'
 el('copy').onclick=async()=>{

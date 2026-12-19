@@ -215,7 +215,7 @@ export function fail(id,source){
  if(!source||!config[id]||fingerprint(config[id])!==fingerprint(source))return
  urgent.add(id)
 }
-function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.autoEdge,...(s.channelEdge?[s.channelEdge]:[]),s.key])}
+function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[],s.autoEdge,...(s.channelEdge?[s.channelEdge]:[]),...(s.anyEdge?[s.anyEdge]:[]),s.key])}
 export function routeCost(result){
  const base=(result.avgMs||result.ms||0)+(result.penalty||0)*1200
  const qualityBonus=result.preferred>=1080?150:result.preferred>=720?80:0
@@ -448,6 +448,7 @@ export function backgroundLimit(results,forced){
  const pending=results.filter(r=>r?.pending)
  if(pending.length)return pending.some(r=>Date.now()-r[progress]?.advanced>=24000)?1:0
  if(results.some(r=>r?.ok))return 1
+ if(results.filter(r=>r&&!r.ok&&!r.pending).length>=2)return 4
  return 2
 }
 // Persist only ordering hints. A restart must re-read the actual grants and

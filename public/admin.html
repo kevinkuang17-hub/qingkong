@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script><link rel="stylesheet" href="/admin.css?v=326"></head><body>
+<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script><link rel="stylesheet" href="/admin.css?v=327"></head><body>
 <output id="message" role="status"></output>
 <div id="login"><div class="panel"><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><h1>登录管理控制台</h1><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" placeholder="请输入管理密钥" required></label><button type="submit">进入管理</button></form><p>在服务器运行 <code>./setup-admin.sh</code> 获取密钥。刷新或关闭页面后需要重新登录。</p><a href="/">← 返回观看</a><div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></div></div>
 <main hidden><aside><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><nav><small>自动接入</small><button data-tab="sources"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg>来源管理</button>
@@ -30,8 +30,8 @@
 <div id="cdnChoices"></div><div class="empty" id="edgeEmpty" hidden>暂无符合条件的分发节点</div>
 </section>
 <section id="rules" hidden><div class="panel"><h2>按目录自动接入</h2><p>仅选择有权转播现有及后续来源的目录。新增来源检测通过后自动接入。公开目录不代表拥有转播权限，HTTP 明文传输可能被篡改。</p>
-<button type="button" id="assist">一键配置自动补源</button>
-<p>选中当前全部目录和下方三项同频道验证，保留已排除来源。核对授权范围与期限后保存，后台会持续查找、检测和切换。</p>
+<button type="button" id="assist" class="accent-link">一键开启全自动模式</button>
+<p>自动选中全部公开目录、全部动态分发验证（含公网 CDN 自动放行）及自动扩台，自动填入 1 年有效期并保留已排除来源。点击底部「保存匹配规则」后后台全自动运行。</p>
 <label><input type="checkbox" id="expandStations" checked>自动发现并接入新频道</label>
 <p>从已授权的 Guovin 和 suxuang 目录识别中文电视台，每批最多试播 4 台，连续通过 3 轮播放检测后加入对应分组。账号和游客的整组权限也包含新台。关闭会停止自动发现及其线路接入。</p>
 <div id="scopes" class="choices"></div><div class="tools"><small id="managed"></small><button type="button" id="offScopes">关闭目录自动接入</button></div></div>
@@ -40,6 +40,8 @@
 <label><input type="checkbox" id="regionalEdges">自动验证同频道卫视、地方台及港澳分发节点</label>
 <small>仅适用于已授权目录。卫视限同台编码的公网 IPv4 端口 80 → 82 或 88、82 → 81。福州生活、少儿限同主机同路径升级 HTTPS。南宁影视娱乐和安顺新闻综合限同协议、原域名和频道路径对应的 CDN 清单及分片。港澳限指定 HTTPS 频道路径，可跟随同台节点迁移和单画质清单。不会永久添加新域名。</small>
 <label><input type="checkbox" id="autoEdges" checked>自动验证已授权央视来源的同频道动态节点（公网 IPv4 端口 82 → 81，仅限对应直播路径）</label>
+<label><input type="checkbox" id="anyEdge">全自动放行已授权来源的公网分发节点（自动解决 CDN 未授权）</label>
+<small>开启后，已授权来源跳转到其他公网 IPv4 CDN 时自动跟随检测，无需手动逐个授权分发节点。仍严格拦截内网地址、HTTPS 降级 HTTP、已排除域名和错台跳转。</small>
 </div>
 <div class="panel"><h2>授权期限</h2><label>整组授权截止时间（本地时区）<input type="datetime-local" id="expires"></label><small id="saved"></small></div></section>
 <footer><div><b id="dirty"></b><span id="coverage"></span></div><button type="button" id="undo">还原</button><button type="submit">保存匹配规则</button></footer></form>
@@ -72,4 +74,4 @@
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
 <a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
 </section>
-<div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></div></main><script src="/channels.js"></script><script src="/admin.js?v=326"></script></body></html>
+<div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></div></main><script src="/channels.js"></script><script src="/admin.js?v=327"></script></body></html>

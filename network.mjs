@@ -141,6 +141,11 @@ export function permitted(s,u){
   const target=new URL(s.edge)
   if(edgeScope(s,target)&&u.origin===target.origin&&scopedPath(target,u))return true
  }
+ if(s.anyEdge){
+  if(root.protocol==='https:'&&u.protocol==='http:')return false
+  if(s.anyEdge.excluded?.includes(u.origin))return false
+  try{external(u);return true}catch{return false}
+ }
  return u.origin===root.origin||!!s.origins?.includes(u.origin)
 }
 export function checkTarget(source,target){

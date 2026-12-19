@@ -263,6 +263,7 @@ export function matchProviders(items,rule,now=Date.now(),limit=6){
    line.channelEdge={id:item.id,excluded:rule.excluded||[],standard:rule.channelEdges===true,regional:rule.regionalEdges===true}
   }
   if(rule.autoEdges!==false&&autoEligible(url,item.id))line.autoEdge=item.id
+  if(rule.anyEdge===true)line.anyEdge={excluded:rule.excluded||[]}
   if(rule.rotation?.[url.origin]?.length)line.rotation=rule.rotation[url.origin]
   if(rule.cdns?.[url.origin]?.length)line.origins=rule.cdns[url.origin]
   const head=map[item.id]
