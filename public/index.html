@@ -76,15 +76,11 @@ function refreshRail(){
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 if(!Array.isArray(fav))fav=[]
 let opening=true,state='loading',health={},playing=null,refreshing=false
-const labels={locked:'需要观看权限',empty:'暂无线路',checking:'检测中',online:'源可达',expired:'已到期',offline:'已配置 · 检测失败',unstable:'连接不稳',fallback:'已切换线路'}
+const labels={empty:'暂无线路',checking:'线路检测中',expired:'暂停提供',offline:'暂时离线',unstable:'连接不稳'}
 function availability(c){
- if(live.includes(c[0]))return '站内播放 ▶'
- if(state==='ready'&&health[c[0]]?.state==='offline'){
-  const reason=health[c[0]].reason
-  return reason==='CDN 未授权'?'新分发地址需授权':reason==='上游地区限制'?'地区受限 · 暂无可用备用':reason==='上游跳转与频道不符'?'线路异常 · 自动重试':(reason||'检测失败')+' · 自动重试'
- }
- if(state==='ready')return (health[c[0]]?.state==='empty'?health[c[0]]?.reason:labels[health[c[0]]?.state])||'待接入'
- return {loading:'查询中',error:'状态未知',ready:'待接入'}[state]
+ const id=c[0],item=health[id]
+ if(!item||item.state==='locked')return ''
+ return live.includes(id)?'直播中':labels[item.state]||'暂不可用'
 }
 function watch(c,label){
  return '<button class="play" data-play="'+c[0]+'" '+(live.includes(c[0])?'':'disabled')+'>'+label+'</button>'
@@ -143,7 +139,7 @@ function poster(){
  const c=lineup().find(x=>subset.includes(x))||lineup()[0]
  if(!c){
   const heading=state==='error'?'频道加载失败':state==='loading'?'正在获取频道':'正在等待可用频道'
-  hero.innerHTML='<div class="poster"><div class="badge">晴空电视</div><h1>'+heading+'</h1><p>频道通过直播验证后会自动显示。</p><button class="main" id="again">刷新频道</button></div>'
+  hero.innerHTML='<div class="poster"><div class="badge">晴空电视</div><h1>'+heading+'</h1><p>线路恢复后可播列表会自动更新。</p><button class="main" id="again">刷新频道</button></div>'
   $('#again').onclick=refresh
   refreshRail()
   return
@@ -165,14 +161,14 @@ function render(){
  $('nav').scrollLeft=left
  const all=channels.filter(c=>term?norm(c[0]+c[1]+brand(c)+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||tab===c[3]||tab===groups.length-1&&fav.includes(c[0]))
  const available=all.filter(c=>live.includes(c[0]))
- const list=available
- $('#count').textContent=available.length+' 台可播'
+ const list=all.filter(availability)
+ $('#count').textContent=state==='ready'?'已开放 '+list.length+' 台 · 可播 '+available.length+' 台':''
  $('#grid').innerHTML=list.map(c=>{
   const ok=live.includes(c[0]),active=c[0]===playing
   const color=['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff','#85dacf'][c[3]]
-  const status=ok?(active?'正在观看':'直播中'):availability(c)
+  const status=active&&!ok?'线路复检中':active?'正在观看':availability(c)
   return '<article class="'+(ok?'':'off ')+(active?'current':'')+'" style="--c:'+color+'">'+watch(c,'<b>'+brand(c)+'</b>'+c[2]+'<span>'+status+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>'
- }).join('')||'<p>'+(all.length?'暂无通过直播验证的频道，恢复后自动显示。':term?'没有找到相关频道':'点击频道上的 ☆ 添加收藏')+'</p>'
+ }).join('')||'<p>'+(state==='loading'?'正在加载频道…':state==='error'?'请刷新重试':term?'没有找到已开放的相关频道':tab===groups.length-1?'暂无已开放的收藏频道':'此分类暂无已开放频道')+'</p>'
 }
 function play(id,resume=false){
 if(id!=='demo'&&!live.includes(id))return
@@ -304,7 +300,7 @@ async function refresh(){
   if(!response.ok||!Array.isArray(data.channels))throw Error()
   const before=health[playing]
   for(const c of data.additions||[])if(!channels.some(x=>x[0]===c[0]))channels.push(c)
-  const previous=JSON.stringify(channels.map(availability))
+  const previous=state==='ready'&&JSON.stringify(channels.map(availability))
   health=Object.fromEntries(data.channels.map(item=>[item.id,item]))
   live=channels.map(c=>c[0]).filter(id=>['online','fallback'].includes(health[id]?.state))
   if(playing&&playing!=='demo'){
@@ -327,7 +323,7 @@ async function refresh(){
    }
   }
   state='ready'
-  $('#status').textContent=live.length?'可播放 '+live.length+' 台':'暂无可播放频道，可使用测试片检查播放器。'
+  $('#status').textContent=live.length?'线路状态自动更新，灰色频道暂不可选。':'暂无可播放频道，可使用测试片检查播放器。'
   if(previous===JSON.stringify(channels.map(availability)))return
  }catch{
   if(state==='loading')state='error';$('#status').textContent='频道状态获取失败，请重试。'

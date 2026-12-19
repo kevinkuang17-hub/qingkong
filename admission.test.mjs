@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {measure,qualify,probeDelay,published,config} from './monitor.mjs'
+import {measure,qualify,probeDelay,backupWait,published,config} from './monitor.mjs'
 
 const line={url:'https://test.example/live.m3u8'}
 async function sample(seq,clip=seq,bytes=fs.readFileSync('sample/720'+clip+'.ts')){
@@ -44,4 +44,12 @@ test('stale and revoked sources are not advertised',()=>{
   config.test.until='1970-01-01'
   assert.ok(!published('test',2000))
  }finally{delete config.test}
+})
+
+test('backup queue shares one deadline without skipping the main stream or forced repairs',()=>{
+ assert.equal(backupWait(false,false,true,9000,2000),7000)
+ assert.equal(backupWait(false,false,true,9000,9000),-1)
+ assert.equal(backupWait(true,false,true,9000,12000),0)
+ assert.equal(backupWait(false,true,true,9000,12000),0)
+ assert.equal(backupWait(false,false,false,9000,12000),0)
 })

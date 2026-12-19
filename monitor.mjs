@@ -459,7 +459,14 @@ function loadOrder(){
   }
  }catch{} // optional cache
 }
+// A backup queue must not postpone the next primary check indefinitely.
+// Share one queue budget across both workers and all backup hosts.
+export function backupWait(primary,force,hasPrimary,deadline,now=Date.now()){
+ if(primary||force||!hasPrimary)return 0
+ return deadline>now?deadline-now:-1
+}
 async function probe(id,candidates){
+ const deadline=Date.now()+9000
  const eligible=preferredOrder(id,candidates.filter(valid),startupOrder.get(id))
  const lines=probeWindow(eligible,config[id],s=>checks.get(id+fingerprint(s)))
  const queued=eligible.length-lines.length
@@ -509,13 +516,18 @@ async function probe(id,candidates){
    if(background)allowance--
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=primary?old:null
+   const wait=backupWait(primary,force,old,deadline)
+   if(wait<0){
+    checked.push({source:s,result:result||{ok:false,deferred:true,reason:'等待轮检'}})
+    continue
+   }
    const next=await limited(id,pool,s,slow=>{
     const normal=probeBudget(result,active.length>1,last||result?.pending)
     const quick=slow&&!force&&!last&&!result?.pending&&!result?.ok&&(result?.failures||0)%3!==2
     if(result?.pending&&!last)return confirmRoute(s,result,request,normal)
     return recover(s,last||admissionEntry(result),request,quick?Math.min(3500,normal):normal)
    },last||force?true:result?.pending||result?.ok?'confirm':false,
-     (old||active.some(line=>cached(line)?.pending))&&background&&!force?9000:0)
+     wait||(active.some(line=>cached(line)?.pending)&&background&&!force?9000:0))
    if(!next){
     checked.push({source:s,result:result||{ok:false,deferred:true,reason:'等待轮检'}})
     continue
@@ -527,6 +539,10 @@ async function probe(id,candidates){
    result.streak=result.ok?streak+1:0
    result.penalty=Math.min(6,penalty*0.7+(result.ok||result.pending?0:2))
    checks.set(key,result)
+   // Publish the measured progress immediately, even while reserves queue.
+   if(primary&&config[id]===old&&result.ok&&valid(old)&&valid(s)){
+    old.confirmedAt=result[progress].advanced
+   }
    if(result.pending&&!force)allowance=Math.min(allowance,backgroundLimit([result]))
   }
   checked.push({source:s,result})
@@ -565,6 +581,12 @@ async function probe(id,candidates){
    x.result.streak=x.result.ok?1:0
    checks.set(id+fingerprint(s),x.result)
   }
+ }
+ // A deferred backup may have missed several queue windows. Never
+ // displace a working primary with expired progress from a cached check.
+ const cutoff=Date.now()-90000
+ for(const x of checked)if(x.result.ok&&x.result[progress].advanced<=cutoff){
+  x.result={ok:false,deferred:true,reason:'等待复检'}
  }
  const best=stableChoice(checked,old,force)
  const healthy=checked.filter(x=>x.result.ok&&valid(x.source))
