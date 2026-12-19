@@ -2,6 +2,7 @@ import {scanStations} from './expansion.mjs'
 import {extra} from './directory.mjs'
 import {autoEligible,external,contradicts} from './network.mjs'
 import fs from 'node:fs'
+import {randomUUID} from 'node:crypto'
 import {matchMeta,parse} from './sources.mjs'
 
 const supplements={
@@ -40,7 +41,44 @@ function item(id,url,info,height,endpoint=false){
  return {id,url,geo,safe:allowed&&url.protocol==='https:',http:allowed&&url.protocol==='http:',height}
 }
 const cache=new Map()
+const catalogCachePath='private/catalog-cache.json'
 let nextRun=0,fetching=false
+export function loadCatalogCache(now=Date.now()){
+ try{
+  if(!fs.existsSync(catalogCachePath)||fs.statSync(catalogCachePath).size>16*1024*1024)return
+  const saved=JSON.parse(fs.readFileSync(catalogCachePath,'utf8'))
+  if(!Number.isSafeInteger(saved?.at)||now-saved.at>=1800000)return
+  for(const [region,entry] of Object.entries(saved.regions||{})){
+   if(!Object.hasOwn(directoryNames,region)||!Array.isArray(entry.items))continue
+   const items=[]
+   for(const x of entry.items){
+    try{items.push({...x,url:new URL(x.url),region})}catch{}
+   }
+   cache.set(region,{stations:Array.isArray(entry.stations)?entry.stations:[],multicast:new Set(entry.multicast||[]),at:entry.at||saved.at,items})
+  }
+  if(cache.size){
+   stats.directories=cache.size
+   stats.checked=saved.at
+  }
+ }catch{}
+}
+function saveCatalogCache(){
+ try{
+  if(!fs.existsSync('private')||!cache.size)return
+  const regionsData={}
+  for(const [region,entry] of cache){
+   regionsData[region]={
+    at:entry.at,
+    multicast:[...entry.multicast],
+    stations:entry.stations,
+    items:entry.items.map(x=>({...x,url:x.url.href}))
+   }
+  }
+  const tmp=catalogCachePath+'.'+randomUUID()
+  fs.writeFileSync(tmp,JSON.stringify({at:Date.now(),regions:regionsData}),{mode:0o600,flag:'wx'})
+  fs.renameSync(tmp,catalogCachePath)
+ }catch{}
+}
 export const stats={total:regions.length,restricted:[],multicastOnly:[],directories:0,matched:0,eligible:0,files:0,errors:0,checked:0,pending:[],approved:0}
 export function catalog(text,supplement=false,multicast=new Set()){
  if(!text.trim().startsWith('#EXTM3U'))throw Error()
@@ -111,6 +149,7 @@ export async function discover(get){
   }))
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
+  if(stats.directories)saveCatalogCache()
   nextRun=stats.checked+(stats.directories===regions.length?900000:60000)
   console.log('catalog refresh',stats.directories,'/',regions.length)
  }finally{fetching=false}

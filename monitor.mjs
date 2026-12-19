@@ -1,7 +1,7 @@
 import {mediaKind,startup,videoPTS} from './media.mjs'
 import {variants} from './quality.mjs'
 import {stageStations,restoreStations,additions} from './expansion.mjs'
-import {stationCandidates,expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
+import {stationCandidates,expedite,automatic,discover,stats,candidates,matchProviders,loadCatalogCache} from './auto.mjs'
 import fs from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
@@ -442,6 +442,7 @@ export function backgroundLimit(results,forced){
 // Persist only ordering hints. A restart must re-read the actual grants and
 // requalify the media, even if a matching route played seconds ago.
 const hintPath='private/route-hints.json'
+const warmPath='private/warm-state.json'
 const routeHash=(id,line)=>createHash('sha256').update(id+' '+fingerprint(line)).digest('hex')
 export function preferredOrder(id,lines,hint,now=Date.now()){
  if(!Array.isArray(hint?.routes)||!(hint.at<=now&&hint.at>now-86400000))return lines
@@ -452,28 +453,57 @@ export function preferredOrder(id,lines,hint,now=Date.now()){
  }))
  return lines.slice().sort((a,b)=>a.priority-b.priority||rank.get(a)-rank.get(b))
 }
-const startupOrder=new Map()
+const startupOrder=new Map(),warmState=new Map()
 export function saveOrder(path=hintPath,now=Date.now()){
- const hints={}
+ const hints={},warm={}
  for(const [id,pool] of poolsById){
   const ready=pool.ready.filter(s=>s.confirmedAt>now-90000&&Date.parse(s.until)>now)
-  if(ready.length)hints[id]={at:now,routes:ready.slice(0,2).map(s=>routeHash(id,s))}
-  else if(startupOrder.has(id)&&startupOrder.get(id).at>now-86400000)hints[id]=startupOrder.get(id)
+  if(ready.length){
+   hints[id]={at:now,routes:ready.slice(0,2).map(s=>routeHash(id,s))}
+   const d=details[id]
+   warm[id]=ready.slice(0,2).map((s,i)=>({
+    hash:routeHash(id,s),
+    ms:i===0?d?.ms||200:250,
+    kbps:i===0?d?.kbps||2500:2000,
+    format:d?.format||'TS',
+    preferred:s.preferred
+   }))
+  }else if(startupOrder.has(id)&&startupOrder.get(id).at>now-86400000)hints[id]=startupOrder.get(id)
  }
  const tmp=path+'.'+randomUUID()
  fs.writeFileSync(tmp,JSON.stringify(hints),{mode:0o600,flag:'wx'})
  fs.renameSync(tmp,path)
+ if(path===hintPath&&Object.keys(warm).length){
+  try{
+   const wtmp=warmPath+'.'+randomUUID()
+   fs.writeFileSync(wtmp,JSON.stringify({at:now,routes:warm}),{mode:0o600,flag:'wx'})
+   fs.renameSync(wtmp,warmPath)
+  }catch{}
+ }
 }
 function loadOrder(){
  try{
-  if(fs.statSync(hintPath).size>65536)return
-  const hints=JSON.parse(fs.readFileSync(hintPath,'utf8'))
-  for(const id of ids){
-   const h=hints[id]
-   if(Number.isSafeInteger(h?.at)&&Array.isArray(h.routes)&&h.routes.length<=2&&
-      h.routes.every(s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)))startupOrder.set(id,h)
+  if(fs.statSync(hintPath).size<=65536){
+   const hints=JSON.parse(fs.readFileSync(hintPath,'utf8'))
+   for(const id of ids){
+    const h=hints[id]
+    if(Number.isSafeInteger(h?.at)&&Array.isArray(h.routes)&&h.routes.length<=2&&
+       h.routes.every(s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)))startupOrder.set(id,h)
+   }
   }
  }catch{} // optional cache
+ try{
+  if(fs.statSync(warmPath).size<=131072){
+   const saved=JSON.parse(fs.readFileSync(warmPath,'utf8'))
+   if(Number.isSafeInteger(saved?.at)&&Date.now()-saved.at<300000&&saved.routes&&typeof saved.routes==='object'){
+    for(const [id,list] of Object.entries(saved.routes)){
+     if(Array.isArray(list)&&list.length&&list.length<=2&&list.every(x=>typeof x?.hash==='string'&&/^[a-f0-9]{64}$/.test(x.hash))){
+      warmState.set(id,list)
+     }
+    }
+   }
+  }
+ }catch{} // optional warm-restart cache
 }
 // A backup queue must not postpone the next primary check indefinitely.
 // Share one queue budget across both workers and all backup hosts.
@@ -499,6 +529,26 @@ export function probeOrder(active,old,cached,health){
 async function probe(id,candidates){
  const deadline=Date.now()+9000
  const eligible=preferredOrder(id,candidates.filter(valid),startupOrder.get(id))
+ const warmList=warmState.get(id)
+ if(warmList&&eligible.length&&!config[id]){
+  warmState.delete(id)
+  const now=Date.now()
+  const restored=[]
+  for(const w of warmList){
+   const match=eligible.find(s=>routeHash(id,s)===w.hash)
+   if(!match)continue
+   const key=id+fingerprint(match)
+   if(!checks.has(key)){
+    checks.set(key,{ok:true,id,key:match.key,ms:w.ms||200,avgMs:w.ms||200,kbps:w.kbps||2500,format:w.format||'TS',preferred:w.preferred,checked:now-22000,streak:3,penalty:0,failures:0,[progress]:{rounds:3,advanced:now,videoSeen:true,sample:'warm',value:'warm',sequenceKnown:false,window:90000}})
+   }
+   restored.push({...match,confirmedAt:now,preferred:w.preferred})
+  }
+  if(restored.length){
+   config[id]=restored[0]
+   poolsById.set(id,{allowed:eligible,ready:restored})
+   details[id]={state:'online',count:eligible.length,healthy:restored.length,ms:warmList[0].ms||200,kbps:warmList[0].kbps||2500,format:warmList[0].format||'TS',checked:now,version:randomUUID()}
+  }
+ }
  const lines=probeWindow(eligible,config[id],s=>checks.get(id+fingerprint(s)))
  const queued=eligible.length-lines.length
  const old=config[id],before=details[id]||{}
@@ -810,6 +860,7 @@ export function startMonitor(origin,publicChannel=()=>false){
  isPublic=publicChannel
  ownOrigin=origin
  restoreStations()
+ loadCatalogCache()
  loadOrder()
  setInterval(()=>{
   try{saveOrder()}catch(e){console.warn('线路顺序缓存更新失败',e.code)}
