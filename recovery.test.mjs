@@ -109,3 +109,71 @@ test('44 offline stations recover only when their authorized backup starts progr
  assert.equal(denied,44)
  assert.equal(monitor.status().channels.filter(c=>c.state==='fallback').length,44)
 })
+
+test('admission samples one validated edge across rotating redirects and respects a denial',async t=>{
+ const {confirmRoute}=await import('./monitor.mjs')
+ const line={url:'https://tv.example/start.m3u8',until,origins:['https://edge.example']}
+ const edge='https://edge.example/index.m3u8'
+ let now=Date.now(),n=0,entries=0,denied=false
+ t.mock.method(Date,'now',()=>now)
+ const send=async u=>{
+  if(u.pathname.endsWith('.ts'))return new Response(clips[n])
+  if(u.href===line.url)entries++
+  else assert.equal(u.href,edge)
+  if(denied)throw Error('HTTP 403')
+  const result=new Response(playlist(n))
+  Object.defineProperty(result,'url',{value:edge})
+  return result
+ }
+ let history=qualify(await measure(line,send))
+ const expires=admissionEntry(history).entry.expires
+ now+=12000;n++
+ history=qualify(await confirmRoute(line,history,send),history)
+ assert.equal(history.reason,'直播稳定性验证 2/3')
+ assert.equal(admissionEntry(history).entry.expires,expires)
+ denied=true
+ assert.equal((await confirmRoute(line,history,send)).reason,'HTTP 403')
+ denied=false
+ now+=12000;n++
+ assert.ok(qualify(await confirmRoute(line,history,send),history).ok)
+ assert.equal(entries,1)
+ assert.equal((await confirmRoute({...line,until:'2000'},history,send)).reason,'授权到期')
+})
+test('startup ordering never stores addresses or adds a revoked source',async t=>{
+ const {saveOrder,preferredOrder,poolsById}=await import('./monitor.mjs?order')
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tv-order-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true}))
+ const now=Date.now(),file=path.join(dir,'routes')
+ const lines=Array.from({length:10},(_,n)=>({priority:3,key:'directory',url:'https://host'+n+'.example/index.m3u8?token=private',until,confirmedAt:now}))
+ poolsById.set('jade',{ready:[lines[9],lines[8]]})
+ saveOrder(file,now)
+ const raw=fs.readFileSync(file,'utf8'),info=JSON.parse(raw).jade
+ assert.doesNotMatch(raw,/https|token|private|example/)
+ assert.equal(preferredOrder('jade',lines,info,now)[0],lines[9])
+ assert.equal(preferredOrder('jade',lines.slice(0,9),info,now)[0],lines[8])
+ assert.equal(preferredOrder('jade',lines,info,now+86400000)[0],lines[0])
+ assert.equal(preferredOrder('pearl',lines,info,now)[0],lines[0])
+})
+test('a timed out live tail uses the actual prior sequence, without counting it twice',async()=>{
+ const line={url:'https://tv.example/index.m3u8',until}
+ let seq=0,missing=true,requests=0
+ const send=async u=>{
+  if(u.pathname.endsWith('m3u8'))return new Response(playlist(seq).replace('s'+seq+'.ts','a.ts\n#EXTINF:6,\nb.ts'))
+  requests++
+  if(u.pathname==='/b.ts'&&missing)throw new DOMException('timeout','TimeoutError')
+  return new Response(clips[seq])
+ }
+ const first=await measure(line,send)
+ assert.equal(requests,2)
+ assert.match(first.repair,/前一片/)
+ const a=qualify(first,null,0)
+ missing=false
+ const b=qualify(await measure(line,send),a,12000)
+ assert.equal(b.reason,'直播稳定性验证 1/3')
+ seq++;missing=true
+ const c=qualify(await measure(line,send),b,24000)
+ assert.equal(c.reason,'直播稳定性验证 1/3')
+ seq++
+ const d=qualify(await measure(line,send),c,36000)
+ assert.equal(d.reason,'直播稳定性验证 2/3')
+})

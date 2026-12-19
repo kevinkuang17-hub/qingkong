@@ -247,3 +247,22 @@ test('DW ticker and speech share a timeline, wrap long captions and escape OCR t
  assert.ok(text.split('\n').filter(x=>x.includes('这是')).every(x=>x.length<=28))
  assert.match(vtt({pts:0,cues:[],ticker:'底部新闻'},4),/新闻条 · 底部新闻/)
 })
+test('a temporarily missing standby segment keeps a contiguous reserve, but denial clears it',async()=>{
+ const w=new Window('gdnews')
+ let code=404,missing='/12.ts'
+ const send=async u=>{
+  if(u.pathname.endsWith('.m3u8'))return new Response(content(10))
+  if(u.pathname===missing)throw Error('HTTP '+code)
+  return new Response(Buffer.alloc(188*3,71))
+ }
+ assert.deepEqual((await w.warm(b,send)).map(x=>x.seq),[10,11])
+ missing=''
+ assert.deepEqual((await w.warm(b,send)).map(x=>x.seq),[10,11,12])
+ w.spare=[]
+ missing='/11.ts'
+ assert.deepEqual((await w.warm(b,send)).map(x=>x.seq),[12])
+ code=403
+ await assert.rejects(w.warm(b,send),/403/)
+ assert.equal(w.spare.length,0)
+ w.clear()
+})

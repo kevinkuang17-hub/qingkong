@@ -125,32 +125,39 @@ export async function measure(s,send=request,child=null){
    url=new URL(master?refs[0]:refs.at(-1),url)
    if(master)continue
    stage='视频分片'
-   let res,repair
-   const sample=async target=>{
-    try{return await send(target,{signal,own:s.own,source:s,headers:{Range:'bytes=0-65535'}})}
+   let repair,index=refs.length-1
+   const sample=async(target,limit)=>{
+    let res
+    const opts={signal:limit,own:s.own,source:s}
+    try{res=await send(target,{...opts,headers:{Range:'bytes=0-65535'}})}
     catch(e){
      if(!/^HTTP (400|416)$/.test(e.message))throw e
      repair='已切换普通分片请求'
-     return send(target,{signal,own:s.own,source:s})
+     res=await send(target,opts)
     }
+    let size=0
+    const chunks=[]
+    for await(const chunk of res.body){
+     const data=chunk.subarray(0,65536-size)
+     chunks.push(data)
+     size+=data.length
+     if(size>=65536)break
+    }
+    return {res,size,sampleBytes:Buffer.concat(chunks)}
    }
-   try{res=await sample(url)}
-   catch(e){
-    if(refs.length<2||!/^HTTP (404|410|502|503|504)$/.test(e.message))throw e
-    url=new URL(refs.at(-2),response.url||base)
-    res=await sample(url)
+   let picked
+   try{
+    // Keep part of the route budget for the last completed segment.
+    const limit=index>0?AbortSignal.any([signal,AbortSignal.timeout(3000)]):signal
+    picked=await sample(url,limit)
+   }catch(e){
+    if(index===0||signal.aborted||!(reason(e)==='连接超时'||/^HTTP (404|410|500|502|503|504)$/.test(e.message)))throw e
+    url=new URL(refs[--index],base)
+    picked=await sample(url,signal)
     repair='最新分片暂缺，前一片可达'
    }
+   const {res,size,sampleBytes}=picked
    const type=res.headers.get('content-type')||''
-   let size=0
-   const chunks=[]
-   for await(const chunk of res.body){
-    const data=chunk.subarray(0,65536-size)
-    chunks.push(data)
-    size+=data.length
-    if(size>=65536)break
-   }
-   const sampleBytes=Buffer.concat(chunks)
    const format=mediaKind(sampleBytes,body,type)
    const address=new URL(res.url||url)
    const endpoint={host:address.hostname,playlist:base.href,segment:address.href}
@@ -159,8 +166,8 @@ export async function measure(s,send=request,child=null){
    const sequence=body.match(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m)?.[1]
    const target=Number(body.match(/^#EXT-X-TARGETDURATION:(\d+)/m)?.[1]||10)
    const mark=!body.includes('#EXT-X-ENDLIST')?{
-    video:format==='TS'&&Number.isFinite(videoPTS(sampleBytes)),sample:sampleHash,sequenceKnown:!!sequence,tail:Number(sequence)+refs.length-1,
-    value:createHash('sha256').update(sequence+' '+new URL(refs.at(-1),base).pathname).digest('hex'),
+    video:format==='TS'&&Number.isFinite(videoPTS(sampleBytes)),sample:sampleHash,sequenceKnown:!!sequence,tail:Number(sequence)+index,
+    value:createHash('sha256').update((sequence===undefined?'':Number(sequence)+index)+' '+url.pathname).digest('hex'),
     window:Math.max(75000,Math.min(300000,target*5000))
    }:undefined
    // A scoped single-rendition master has no alternative level to lose.
@@ -379,6 +386,27 @@ export function admissionEntry(result,now=Date.now()){
  const entry=result?.[verified]
  return (result?.pending||result?.ok)&&entry?.expires>now?{entry}:null
 }
+// A short-lived redirect can choose a different encoder on every request.
+// Keep one timeline for admission, without extending the entry's lifetime.
+export async function confirmRoute(source,history,send=request,budget=12000){
+ if(!valid(source))return {ok:false,reason:'授权到期'}
+ const entry=history?.pending&&admissionEntry(history)?.entry
+ if(!entry||Date.now()-history[progress].advanced>=24000)return recover(source,null,send,budget)
+ const scoped=entry.edge?{...source,edge:entry.edge}:source
+ let url
+ try{url=checkTarget(scoped,new URL(entry.url))}
+ catch{return recover(source,null,send,budget)}
+ const start=performance.now()
+ const next=await measure(scoped,send,{url,entry,signal:AbortSignal.timeout(Math.min(budget,4800))})
+ if(next.ok){
+  if(next[verified]?.url===entry.url)next[verified]=entry
+  return next
+ }
+ if(!['连接超时','连接或配置异常','HTTP 404','HTTP 410','HTTP 500','HTTP 502','HTTP 503','HTTP 504','无效 HLS 清单','分片无效'].includes(next.reason))return next
+ const left=Math.floor(budget-(performance.now()-start))
+ if(left<1000||!valid(source))return next
+ return measure(source,send,{signal:AbortSignal.timeout(left)})
+}
 export function retryInterval(result,solo){
  if(result?.reason==='HTTP 429')return 300000
  if(['HTTP 404','HTTP 410','CDN 未授权','上游地址已失效','上游跳转与频道不符'].includes(result?.reason)&&result.failures>=2)
@@ -389,12 +417,49 @@ export function retryInterval(result,solo){
 // still processes all cached outcomes and keeps the other routes for later.
 export function backgroundLimit(results,forced){
  if(forced)return Infinity
- if(results.some(r=>r?.pending))return 0
+ const pending=results.filter(r=>r?.pending)
+ if(pending.length)return pending.some(r=>Date.now()-r[progress]?.advanced>=24000)?1:0
  if(results.some(r=>r?.ok))return 1
  return 2
 }
+// Persist only ordering hints. A restart must re-read the actual grants and
+// requalify the media, even if a matching route played seconds ago.
+const hintPath='private/route-hints.json'
+const routeHash=(id,line)=>createHash('sha256').update(id+' '+fingerprint(line)).digest('hex')
+export function preferredOrder(id,lines,hint,now=Date.now()){
+ if(!Array.isArray(hint?.routes)||!(hint.at<=now&&hint.at>now-86400000))return lines
+ const keys=hint.routes.slice(0,2)
+ const rank=new Map(lines.map(line=>{
+  const index=keys.indexOf(routeHash(id,line))
+  return [line,index<0?2:index]
+ }))
+ return lines.slice().sort((a,b)=>a.priority-b.priority||rank.get(a)-rank.get(b))
+}
+const startupOrder=new Map()
+export function saveOrder(path=hintPath,now=Date.now()){
+ const hints={}
+ for(const [id,pool] of poolsById){
+  const ready=pool.ready.filter(s=>s.confirmedAt>now-90000&&Date.parse(s.until)>now)
+  if(ready.length)hints[id]={at:now,routes:ready.slice(0,2).map(s=>routeHash(id,s))}
+  else if(startupOrder.has(id)&&startupOrder.get(id).at>now-86400000)hints[id]=startupOrder.get(id)
+ }
+ const tmp=path+'.'+randomUUID()
+ fs.writeFileSync(tmp,JSON.stringify(hints),{mode:0o600,flag:'wx'})
+ fs.renameSync(tmp,path)
+}
+function loadOrder(){
+ try{
+  if(fs.statSync(hintPath).size>65536)return
+  const hints=JSON.parse(fs.readFileSync(hintPath,'utf8'))
+  for(const id of ids){
+   const h=hints[id]
+   if(Number.isSafeInteger(h?.at)&&Array.isArray(h.routes)&&h.routes.length<=2&&
+      h.routes.every(s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)))startupOrder.set(id,h)
+  }
+ }catch{} // optional cache
+}
 async function probe(id,candidates){
- const eligible=candidates.filter(valid)
+ const eligible=preferredOrder(id,candidates.filter(valid),startupOrder.get(id))
  const lines=probeWindow(eligible,config[id],s=>checks.get(id+fingerprint(s)))
  const queued=eligible.length-lines.length
  const old=config[id],before=details[id]||{}
@@ -444,9 +509,10 @@ async function probe(id,candidates){
    const next=await limited(id,pool,s,slow=>{
     const normal=probeBudget(result,active.length>1,last||result?.pending)
     const quick=slow&&!force&&!last&&!result?.pending&&!result?.ok&&(result?.failures||0)%3!==2
+    if(result?.pending&&!last)return confirmRoute(s,result,request,normal)
     return recover(s,last||admissionEntry(result),request,quick?Math.min(3500,normal):normal)
    },last||force?true:result?.pending||result?.ok?'confirm':false,
-     old&&background&&!force?9000:0)
+     (old||active.some(line=>cached(line)?.pending))&&background&&!force?9000:0)
    if(!next){
     checked.push({source:s,result:result||{ok:false,deferred:true,reason:'等待轮检'}})
     continue
@@ -458,7 +524,7 @@ async function probe(id,candidates){
    result.streak=result.ok?streak+1:0
    result.penalty=Math.min(6,penalty*0.7+(result.ok||result.pending?0:2))
    checks.set(key,result)
-   if(result.pending&&!force)allowance=0
+   if(result.pending&&!force)allowance=Math.min(allowance,backgroundLimit([result]))
   }
   checked.push({source:s,result})
   // Publish a verified replacement without waiting for unrelated timeouts.
@@ -664,6 +730,10 @@ export async function poll(){
 }
 export function startMonitor(origin){
  ownOrigin=origin
+ loadOrder()
+ setInterval(()=>{
+  try{saveOrder()}catch(e){console.warn('线路顺序缓存更新失败',e.code)}
+ },60000).unref()
  poll()
  setInterval(poll,3000).unref()
 }

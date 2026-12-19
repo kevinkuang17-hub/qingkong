@@ -210,20 +210,43 @@ export class Window {
   const signal=AbortSignal.timeout(6000)
   const work=(async()=>{
    const {list,source:scoped,native,baseLevel}=await pull(source,signal,send)
-   const cached=this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000)
+   // Drop stale segments if an encoder reuses a sequence for a new file.
+   const cached=this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000&&x.seq<=list.at(-1).seq&&
+    !list.some(y=>y.seq===x.seq&&(x.url.pathname!==y.url.pathname||
+     Number.isFinite(y.date)&&Number.isFinite(x.date)&&Math.abs(y.date-x.date)>500)))
    const last=this.rows.at(-1)
    const start=Number.isFinite(last?.date)?list.findIndex(x=>end(x)>end(last)+400):-1
    const window=start>=0?list.slice(start,start+4):list.slice(-3)
    const todo=window.filter(x=>!cached.some(y=>y.seq===x.seq&&y.url.pathname===x.url.pathname))
-   const loaded=await Promise.all(todo.map(async x=>{
+   const pending=await Promise.allSettled(todo.map(async x=>{
     const data=await download(x,scoped,signal,send)
     return {...x,data,native,baseLevel,scoped,hash:mark(data),origin:key,at:Date.now()}
    }))
+   // A missing live tail is common. Only retain contiguous playable
+   // segments. Authorization, policy and format errors fail the entire warmup.
+   const loaded=[]
+   for(const result of pending){
+    if(result.status==='fulfilled')loaded.push(result.value)
+    else if(!/^HTTP (404|410|500|502|503|504)$/.test(result.reason.message)){
+     this.spare=this.spare.filter(x=>x.origin!==key)
+     throw result.reason
+    }
+   }
    const reserve=[...cached,...loaded].sort((a,b)=>a.seq-b.seq)
+   if(!reserve.length)throw pending[0]?.reason||Error('empty')
+   for(let i=reserve.length-1;i>0;i--){
+    if(reserve[i].seq!==reserve[i-1].seq+1){reserve.splice(0,i);break}
+   }
    while(reserve.length&&(reserve.length>16||sizeOf(reserve)+sizeOf(this.ahead||[])>32*MB))reserve.shift()
    if(background&&this.rows.at(-1)?.origin===last?.origin)this.spare=reserve
    return reserve
-  })().finally(()=>this.warming.delete(key))
+  })().catch(error=>{
+   if(['HTTP 401','HTTP 403','HTTP 451','region','blocked','cdn','downgrade','mismatch'].includes(error.message)){
+    this.spare=this.spare.filter(x=>x.origin!==key)
+    this.ahead=this.ahead?.filter(x=>x.origin!==key)
+   }
+   throw error
+  }).finally(()=>this.warming.delete(key))
   this.warming.set(key,work)
   return work
  }
