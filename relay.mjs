@@ -183,6 +183,11 @@ export function align(history,standby){
   const match=standby.findIndex((x,j)=>j&&x.hash===a.hash&&standby[j-1].hash===b.hash)
   if(match>=0)return standby.slice(match+history.length-i)
  }
+ const seen=new Set(history.map(x=>x.hash).filter(Boolean))
+ if(seen.size>1){
+  const fresh=standby.filter(x=>!x.hash||!seen.has(x.hash))
+  return fresh.length?fresh.slice(-1):[]
+ }
  return standby.slice(-1)
 }
 // Estimate how much of the media duration is spent fetching a complete
@@ -272,7 +277,8 @@ export class Window {
   const last=this.rows.at(-1)
   const signal=AbortSignal.timeout(last?6500:9500)
   if(last&&last.origin!==key){
-   const select=()=>align(this.rows,this.spare.filter(x=>x.origin===key&&Date.now()-x.at<65000))
+   const maxAge=Number.isFinite(last.date)?65000:12000
+   const select=()=>align(this.rows,this.spare.filter(x=>x.origin===key&&Date.now()-x.at<maxAge))
    let next=select()
    if(!next.length)next=align(this.rows,await this.warm(source,send))
    if(!next.length)throw Error('behind')
@@ -413,7 +419,7 @@ export class Window {
   const lines=['#EXTM3U','#EXT-X-VERSION:6','#EXT-X-TARGETDURATION:'+this.target,
    '#EXT-X-MEDIA-SEQUENCE:'+rows[0].number,'#EXT-X-DISCONTINUITY-SEQUENCE:'+skipped]
   const seconds=rows.reduce((n,x)=>n+x.duration,0)
-  if(seconds>0)lines.push('#EXT-X-START:TIME-OFFSET=-'+Math.min(24,seconds).toFixed(3))
+  if(seconds>0)lines.push('#EXT-X-START:TIME-OFFSET=-'+Math.min(10,Math.max(4,seconds-2)).toFixed(3))
   for(const row of rows){
    if(row.disc)lines.push('#EXT-X-DISCONTINUITY')
    lines.push('#EXTINF:'+row.duration.toFixed(3)+',','/buffer/'+row.key+(sub?'.vtt':(height?'/'+height:'')+'.ts'))
