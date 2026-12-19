@@ -5,9 +5,10 @@ import Combine
 struct Channel: Identifiable, Decodable {
     let id, name, group: String
     let available: Bool
+    let version: String?
     let qualities: [Int]?
 }
-struct Catalog: Decodable { let channels: [Channel]; let viewer: String? }
+struct Catalog: Decodable { let channels: [Channel]; let viewer: String?; let iosBuild: Int? }
 struct Viewer: Decodable { let name: String }
 
 @MainActor final class Television: ObservableObject {
@@ -41,6 +42,10 @@ struct Viewer: Decodable { let name: String }
     private var attempts = 0
     private var observer: AnyCancellable?
     private var revision = 0
+    @Published var updateAvailable = false
+    private var refreshing: Int?
+    private var lastVersion: String?
+    private var offline = false
 
     func request<T: Decodable>(_ path: String, _ body: [String:String]? = nil) async throws -> T {
         var request = URLRequest(url: base.appendingPathComponent(path))
@@ -57,12 +62,29 @@ struct Viewer: Decodable { let name: String }
     }
     func refresh() async {
         let previous = revision
+        guard refreshing != previous else { return }
+        refreshing = previous
+        defer { if refreshing == previous { refreshing = nil } }
         do {
             let catalog: Catalog = try await request("api/channels")
             guard previous == revision else { return }
+            let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+            updateAvailable = (catalog.iosBuild ?? 0) > (Int(installed) ?? 0)
             user = catalog.viewer ?? user
             channels = catalog.channels.filter { $0.available }
-            if let current = now, !catalog.channels.contains(where: { $0.id == current.id }) { stop() }
+            if let current = now {
+                if let latest = catalog.channels.first(where: { $0.id == current.id }) {
+                    let changed = lastVersion != nil && latest.version != nil && lastVersion != latest.version
+                    if latest.available {
+                        if (offline || changed) && (retry != nil || player.currentItem?.status == .failed) {
+                            attempts = 0
+                            play(latest, resume: true)
+                        }
+                        lastVersion = latest.version
+                    }
+                    offline = !latest.available
+                } else { stop() }
+            }
             if now == nil { message = channels.isEmpty ? "暂无可播频道，请登录或下拉刷新" : "选择频道开始观看" }
         } catch { if now == nil { message = "同步失败，请下拉刷新" } }
     }
@@ -88,7 +110,7 @@ struct Viewer: Decodable { let name: String }
     }
     func play(_ channel: Channel, resume: Bool = false) {
         stop()
-        if !resume { attempts = 0; preferred = 0 }
+        if !resume { attempts = 0; preferred = 0; lastVersion = channel.version; offline = false }
         now = channel
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -263,6 +285,9 @@ struct TVScreen: View {
                 HStack {
                     Text(tv.message).font(.subheadline).foregroundColor(accent)
                     Spacer()
+                    if tv.updateAvailable {
+                        Link("更新", destination: tv.base.appendingPathComponent("apps"))
+                    }
                     if tv.now != nil {
                         Button("收起") { tv.stop(); tv.message = "选择频道开始观看" }
                     } else {
@@ -309,7 +334,7 @@ struct TVScreen: View {
             guard phase == .active else { return }
             while !Task.isCancelled {
                 await tv.refresh()
-                try? await Task.sleep(nanoseconds:30_000_000_000)
+                try? await Task.sleep(nanoseconds:5_000_000_000)
             }
         }
         .onReceive(tv.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) { state in
