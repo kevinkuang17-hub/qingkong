@@ -162,7 +162,7 @@ function render(){
  $('#count').textContent=available.length+' / '+all.length+' 可播'
  $('#grid').innerHTML=list.map(c=>{
   const ok=live.includes(c[0]),active=c[0]===playing
-  const color=['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff'][c[3]]
+  const color=['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff','#85dacf'][c[3]]
   const status=ok?(active?'正在观看':'直播中'):availability(c)
   return '<article class="'+(ok?'':'off ')+(active?'current':'')+'" style="--c:'+color+'">'+watch(c,'<b>'+brand(c)+'</b>'+c[2]+'<span>'+status+'</span>')+'<button class="star" aria-label="收藏'+c[2]+'" aria-pressed="'+fav.includes(c[0])+'" data-id="'+c[0]+'">'+(fav.includes(c[0])?'★':'☆')+'</button></article>'
  }).join('')||'<p>'+(all.length?'此分类暂无可播放频道，可关闭「仅看可播」查看全部。':term?'没有找到相关频道':'点击频道上的 ☆ 添加收藏')+'</p>'

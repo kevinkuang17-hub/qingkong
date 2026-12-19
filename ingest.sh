@@ -4,7 +4,7 @@ set -eu
 id=${1:?Usage: ./ingest.sh channel-id input}
 input=${2:?Expected a readable file or input URL}
 case "$id" in
- cctv[1-9]|cctv1[0-7]|jade|pearl|rthk31|macau|info|gdsports|gdtv|sztv|phoenix|phoenixnews|rthk32|tdmsports|tdmshow|tdmsat|hunan|zhejiang|jiangsu|beijing|dragon|gdnews|gdzj|gdmovie|gdkids|gdshow|gdedu|gztv|sichuan|bbcnews|dwenglish|euronews|nhkworld|trtworld|cgtn) ;;
+ cctv1|cctv2|cctv3|cctv4|cctv5|cctv6|cctv7|cctv8|cctv9|cctv10|cctv11|cctv12|cctv13|cctv14|cctv15|cctv16|cctv17|jade|pearl|rthk31|macau|info|gdsports|gdnews|gdzj|gdmovie|gdkids|gdshow|gdedu|gztv|sichuan|bbcnews|dwenglish|euronews|nhkworld|trtworld|cgtn|gdtv|sztv|phoenix|phoenixnews|rthk32|tdmsports|tdmshow|tdmsat|hunan|zhejiang|jiangsu|beijing|dragon|gdbay|gdpublic|gzfilm|gzsport|dgnews|dglife|hynews|hypublic|phoenixhk|hoytv|viutv|anhui|shandong|jiangxi|tianjin|liaoning|hebei|heilongjiang|guizhou|yunnan|qinghai|guangxi|henan|hubei|lznews|ncnews|asnews|jscity|hnlife|jxcity|czpublic|jmnews|fsnews|stnews|stecon|gzmetro|southeast|hainan|sansha|straits|xiamen|gxnews|gxworld|nnfilm|fzlife|fzkids|fjkids|hnent|gannews|ycnews) ;;
  *) echo '未知频道编号' >&2; exit 1 ;;
 esac
 dir="$(dirname "$0")/feeds/$id"

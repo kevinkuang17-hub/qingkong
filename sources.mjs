@@ -3,6 +3,7 @@ import {ids,channels} from './directory.mjs'
 export {ids}
 function norm(s){
  return s.normalize('NFKC').toLowerCase()
+  .replace(/[頭國際贛廈峽樂娛]/g,x=>'头国际赣厦峡乐娱'['頭國際贛廈峽樂娛'.indexOf(x)])
   .replace(/[廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭]/g,x=>'广东体育台电视澳门资讯频道综艺闻财经儿录无线济凤凰湾龙宁辽贵云赛竞卫区苏兰'['廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭'.indexOf(x)])
   .replace(/\s*\[(geo-blocked|not 24\/7)\]/gi,'')
   .replace(/\.(cn|mo|hk)(@\w+)?$/,'')
@@ -18,6 +19,12 @@ for(const [id,number,title] of [['gdedu',1,'经济科教'],['gdmovie',4,'影视'
   aliases.set(alias,id)
  }
 }
+for(const [id,labels] of Object.entries({
+ czpublic:['潮州电视台公共频道'],jmnews:['江门新闻综合','江门电视台综合频道'],fsnews:['佛山新闻综合','佛山电视台综合频道'],
+ stnews:['汕头新闻综合','汕头电视台综合频道'],stecon:['汕头经济生活'],gzmetro:['广州南国都市'],
+ southeast:['福建东南卫视'],straits:['福建海峡卫视'],gxworld:['广西国际频道'],gxnews:['广西新闻频道'],
+ fzlife:['福州生活频道'],fzkids:['福州少儿频道'],hnent:['湖南娱乐频道'],gannews:['赣州新闻'],ycnews:['三峡综合']
+}))for(const label of labels)aliases.set(norm(label),id)
 aliases.set('广东综艺台','gdshow')
 aliases.set('广东电视台综艺频道','gdshow')
 for(const n of [31,32]){

@@ -63,7 +63,9 @@ export function catalog(text,supplement=false,multicast=new Set()){
    // Exclude tokens, nested URLs, multicast proxies and unknown scripts.
    if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))continue
    if(/\/(?:udp|rtp)\/|@|\.mp4$|\.flv$/i.test(url.pathname))continue
-   if(!/\.m3u8$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
+   // Some regional catalogs publish extension-based aliases. Never fetch arbitrary scripts.
+   const alias=!url.search&&/^\/[a-z0-9-]{3,64}\.ctv$/i.test(url.pathname)
+   if(!alias&&!/\.m3u8$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
    const row=item(id,url,info,Number(info.match(/(\d{3,4})p/i)?.[1]||0),true)
    result.push(row)
    continue

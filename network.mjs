@@ -25,11 +25,20 @@ function lookup(name,opts,done){
 // Only the original directory entry can delegate a channel to a rotating edge.
 // Never persist a newly seen host or extend trust to unrelated requests.
 const channel=p=>p.match(/^\/live\/(cctv\d{1,2})(?:hd|md|sd)?\.m3u8$/i)?.[1]?.toLowerCase()
-// Only treat explicit CCTV playlist paths as identity evidence.
+// Reject explicit cross-channel redirects even on manually trusted origins.
 export function contradicts(id,url){
- if(!/^cctv\d+$/.test(id))return false
+ if(!id)return false
+ const cctv=/^cctv\d+$/.test(id)
+ if(!cctv&&!regionalCodes.has(id))return false
+ if(/\/mkt\.m3u8$/i.test(url.pathname))return true
  const declared=channel(url.pathname)
- return /\/mkt\.m3u8$/i.test(url.pathname)||!!declared&&declared!==id
+ if(declared)return declared!==id
+ const code=url.pathname.match(/^\/(?:app)?live\/([a-z]+)\.m3u8$/i)?.[1]?.toLowerCase()
+ if(!code)return false
+ for(const [station,key] of regionalCodes){
+  if([key,key+'sd',key+'hd',key+'md'].includes(code))return station!==id
+ }
+ return false
 }
 export function autoEligible(root,id){
  return isIP(root.hostname)===4&&root.protocol==='http:'&&root.port==='82'&&channel(root.pathname)===id&&!!id
@@ -40,10 +49,26 @@ const regionalCodes=new Map(Object.entries({
  gdtv:'gdws',sztv:'szws',gdbay:'nfws',hunan:'hnws',beijing:'bjws',dragon:'dfws',jiangsu:'jsws',
  zhejiang:'zjws',sichuan:'scws',hubei:'hbws',heilongjiang:'hljws',anhui:'ahws',guangxi:'gxws',
  guizhou:'gzws',henan:'haws',jiangxi:'jxws',liaoning:'lnws',qinghai:'qhws',shandong:'sdws',
- tianjin:'tjws',yunnan:'ynws'
+ tianjin:'tjws',yunnan:'ynws',southeast:'dnws',sansha:'ssws',xiamen:'xmws',
+ gxnews:'gxxw',gxworld:'gxgj',hnent:'hnyl'
 }))
 const shortCodes=new Map(Object.entries({macau:'asam',tdmsat:'as',hoytv:'hoy2',phoenix:'fhzw',phoenixnews:'fhzx',phoenixhk:'fhhk',viutv:'viu'}))
+// Single-variant regional playlists can carry the original hostname and
+// exact station path in their CDN route. Bind both, never trust a whole CDN.
+function mirror(root,target,id){
+ return ['nnfilm','asnews'].includes(id)&&!root.port&&!root.search&&!isIP(root.hostname)&&
+  /^\/[a-z0-9_-]+\/[a-z0-9_-]+\.m3u8$/i.test(root.pathname)&&
+  !target.port&&target.protocol===root.protocol&&/^[0-9a-f]{32}\.livehwc4\.com$/.test(target.hostname)&&
+  target.pathname==='/'+root.hostname+root.pathname
+}
 function regionalStation(root,target,id){
+ if(mirror(root,target,id))return true
+ if(id==='fzlife'||id==='fzkids'){
+  const path='/video/s10001-fztv-'+(id==='fzlife'?'3':'4')+'/index.m3u8'
+  return root.protocol==='http:'&&target.protocol==='https:'&&!root.port&&!target.port&&
+   !root.search&&!target.search&&root.hostname===target.hostname&&!isIP(root.hostname)&&
+   root.pathname===path&&target.pathname===path
+ }
  const short=shortCodes.get(id)
  if(short)return !root.search&&!root.port&&/^\/[A-Za-z0-9]{5}$/.test(root.pathname)&&
   target.protocol==='https:'&&!target.port&&!isIP(target.hostname)&&target.hostname.includes('.')&&
@@ -67,6 +92,20 @@ function sameStation(root,target,id){
   !isIP(target.hostname)&&target.hostname.includes('.')&&codes.get(id)?.includes(code)
 }
 function scopedPath(target,u){
+ if(/^\/video\/s10001-fztv-[34]\/index\.m3u8$/.test(target.pathname)){
+  const folder=target.pathname.slice(0,-10)
+  return !u.search&&u.pathname.startsWith(folder)&&(u.pathname===target.pathname||
+   /^\d{8}\/ts\/\d{4}\/\d{10,16}(?:@\[duration\])?\.ts$/.test(u.pathname.slice(folder.length)))
+ }
+ if(/^[0-9a-f]{32}\.livehwc4\.com$/.test(target.hostname)&&target.pathname.endsWith('.m3u8')){
+  const playlist=u.pathname===target.pathname
+  const prefix=target.pathname.slice(0,-5)+'_'
+  if(!playlist&&!(u.pathname.startsWith(prefix)&&/^\d{1,18}\.ts$/.test(u.pathname.slice(prefix.length))))return false
+  const keys=playlist?['sub_m3u8','edge_slice','user_session_id']:['vhost','edge_slice']
+  const params=u.searchParams
+  return [...params].every(([k,v])=>keys.includes(k)&&params.getAll(k).length===1&&
+    (k==='vhost'?v===target.pathname.split('/')[1]:/^[\w.-]{1,128}$/.test(v)))
+ }
  if(u.pathname===target.pathname)return true
  if(target.pathname.endsWith('.m3u8'))return u.pathname.startsWith(target.pathname.slice(0,-5)+'/')&&!/%|\\/.test(u.pathname)
  const key=target.pathname.split('/')[2],params=u.searchParams
@@ -124,10 +163,14 @@ function stationHop(s,base,next){
 }
 // Only a single HLS rendition can replace an edge. No arbitrary URI tags.
 export function stationPlaylist(s,base,body){
- if(!s.edge||!s.channelEdge||!body.includes('#EXT-X-STREAM-INF:')||body.includes('URI='))return s
+ if(!s.channelEdge||!body.includes('#EXT-X-STREAM-INF:')||body.includes('URI='))return s
  const refs=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'))
  if(refs.length!==1)return s
  const target=new URL(refs[0],base)
+ if(base.href===s.url&&s.channelEdge.regional&&mirror(base,target,s.channelEdge.id)){
+  const edge=edgeScope(s,target)
+  if(edge&&scopedPath(target,target))return {...s,edge}
+ }
  if(target.protocol!=='https:')return s
  const edge=stationHop(s,base,target)
  return edge?{...s,edge}:s

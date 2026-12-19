@@ -61,7 +61,27 @@ export const extra=[
  ['asnews', '安顺新闻综合', 6, 'AnshunComprehensiveNewsChannel.cn', 'ASTV'],
  ['jscity', '江苏公共新闻', 6, 'JiangsuPublicNewsChannel.cn', 'JSTV'],
  ['hnlife', '湖南经视', 6, 'HunanEconomyChannel.cn', 'HNETV'],
- ['jxcity', '江西都市', 6, 'JiangxiCityChannel.cn', 'JXTV']
+ ['jxcity', '江西都市', 6, 'JiangxiCityChannel.cn', 'JXTV'],
+ ['czpublic','潮州公共',3,'ChaozhouPublicChannel.cn','CZTV'],
+ ['jmnews','江门综合',3,'','JMTV'],
+ ['fsnews','佛山综合',3,'','FSTV'],
+ ['stnews','汕头综合',3,'','STTV'],
+ ['stecon','汕头经济',3,'','STTV'],
+ ['gzmetro','南国都市',3,'','GZTV'],
+ ['southeast','东南卫视',4,'','SETV'],
+ ['hainan','海南卫视',4,'','HNTV'],
+ ['sansha','三沙卫视',4,'','SSTV'],
+ ['straits','海峡卫视',4,'FujianStraitsTV.cn','海峡卫视'],
+ ['xiamen','厦门卫视',4,'XiamenStarTVChina.cn','厦门卫视'],
+ ['gxnews','广西新闻',6,'','GXTV'],
+ ['gxworld','广西国际',6,'','GXTV'],
+ ['nnfilm','南宁影视娱乐',6,'','NNTV'],
+ ['fzlife','福州生活',6,'','FZTV'],
+ ['fzkids','福州少儿',6,'','FZTV'],
+ ['fjkids','福建少儿',6,'FujianChildrensChannel.cn','FJTV'],
+ ['hnent','湖南娱乐',6,'HunanEntertainmentChannel.cn','HNTV'],
+ ['gannews','赣州新闻综合',6,'','GZRTV'],
+ ['ycnews','宜昌三峡综合',6,'YichangSanxiaGeneralChannel.cn','YCTV']
 ]
 for(const [id,title,group,tag,brand=id.toUpperCase()] of extra)channels.push([id,brand,title,group,tag])
 export const ids=channels.map(c=>c[0])

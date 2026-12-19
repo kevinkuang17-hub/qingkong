@@ -221,18 +221,38 @@ export function probeDelay(result,solo){
 const running=new Map(),waiting=[],urgentWait=[]
 let probing=0,scheduled=false
 const loads=new Map()
+// Two independent entry timeouts on one host should not tie up all
+// twelve slots. Keep one background recovery probe and allow urgent work.
+export function hostHealth(){
+ const records=new Map()
+ return {
+  slow(host,now=Date.now()){return records.get(host)?.until>now},
+  note(host,id,result,now=Date.now()){
+   if(result.ok){records.delete(host);return}
+   if(result.reason!=='连接超时'||result.stage!=='入口清单')return
+   const old=records.get(host)
+   const shared=old&&now-old.at<45000&&old.id!==id
+   records.delete(host)
+   records.set(host,{id,at:now,until:shared?now+30000:old?.until||0})
+   if(records.size>512)records.delete(records.keys().next().value)
+  }
+ }
+}
+const health=hostHealth()
 // Batch each poll before allocating slots so the first slow host cannot
 // monopolize the queue. Fill idle capacity even for a single-provider list.
 function dispatch(){
  scheduled=false
  while(probing<12&&(urgentWait.length||waiting.length)){
   const list=urgentWait.length?urgentWait:waiting
-  let index=0,min=Infinity
+  let index=-1,min=Infinity
   for(let i=0;i<list.length;i++){
    const n=loads.get(list[i].host)||0
+   if(n&&list===waiting&&health.slow(list[i].host))continue
    if(n<min){min=n;index=i}
    if(!min)break
   }
+  if(index<0)break
   const [{host,resolve}]=list.splice(index,1)
   loads.set(host,min+1)
   probing++
@@ -247,7 +267,11 @@ async function limited(id,pool,source,fn,priority=false){
   if(!scheduled){scheduled=true;queueMicrotask(dispatch)}
  })
  try{
-  if(poolsById.get(id)===pool&&valid(source))return await fn()
+  if(poolsById.get(id)===pool&&valid(source)){
+   const result=await fn(health.slow(host))
+   if(poolsById.get(id)===pool)health.note(host,id,result)
+   return result
+  }
   return {ok:false,reason:'授权到期'}
  }finally{
   const remaining=loads.get(host)-1
@@ -319,7 +343,9 @@ async function probe(id,candidates){
  const score=s=>{
   if(s.url===old?.url)return -3
   const r=checks.get(id+fingerprint(s))
-  return r?.ok?-2:!r?-1:r.checked
+  if(r?.ok)return -2
+  const cooling=health.slow(new URL(s.url).hostname)
+  return !r?(cooling?0:-1):r.checked+(cooling?45000:0)
  }
  const queue=[...active].sort((a,b)=>score(a)-score(b))
  // Start the second worker on another origin when equally ranked.
@@ -334,13 +360,16 @@ async function probe(id,candidates){
   const key=id+fingerprint(s)
   let result=checks.get(key)
   const restricted=['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result?.reason)
-  const solo=active.length===1||before.healthy===1
+  const solo=active.length===1||before.healthy===1||before.state==='offline'&&active.every(line=>new URL(line.url).hostname===new URL(s.url).hostname)
   const interval=probeDelay(result,solo)
   if(!result||Date.now()-result.checked>=interval||force&&!restricted){
    const streak=result?.streak||0,penalty=result?.penalty||0
    const last=old&&fingerprint(old)===fingerprint(s)?old:null
-   const budget=probeBudget(result,active.length>1,last)
-   const next=await limited(id,pool,s,()=>recover(s,last,request,budget),!!last||force)
+   const next=await limited(id,pool,s,slow=>{
+    const normal=probeBudget(result,active.length>1,last)
+    const quick=slow&&!force&&!last&&!result?.ok&&(result?.failures||0)%3!==2
+    return recover(s,last,request,quick?Math.min(3500,normal):normal)
+   },!!last||force)
    if(poolsById.get(id)!==pool)return
    result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
    result.failures=result.ok?0:(checks.get(key)?.failures||0)+1

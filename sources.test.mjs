@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {ids,parse} from './sources.mjs'
 const until='2030-01-01T00:00:00Z',url='https://media.example.org/a.m3u8'
 test('all channels and expiry',()=>{
- assert.equal(ids.length,80)
+ assert.equal(ids.length,100)
  const input=Object.fromEntries(ids.map(id=>[id,{url,until}]))
  assert.deepEqual(parse(JSON.stringify(input)).out,input)
 })

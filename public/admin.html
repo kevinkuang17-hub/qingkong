@@ -35,8 +35,8 @@
 <div id="scopes" class="choices"></div><div class="tools"><small id="managed"></small><button type="button" id="offScopes">关闭目录自动接入</button></div></div>
 <div class="panel"><h2>动态节点</h2><label><input type="checkbox" id="channelEdges">自动验证所选目录的同频道分发节点</label>
 <small>仅在有分发授权时开启。允许央视公网 80 → 82、8181 → 88 及广东体育、珠江、翡翠、明珠的特定 HTTPS 路径。支持同频道 HTTPS 节点迁移和单画质清单，不永久信任新域名。</small>
-<label><input type="checkbox" id="regionalEdges">自动验证同频道卫视及港澳分发节点</label>
-<small>仅适用于已授权目录。卫视限同台编码的公网 IPv4 端口 80 → 82 或 88、82 → 81。港澳限指定 HTTPS 频道路径，可跟随同台节点迁移和单画质清单。不会永久添加新域名。</small>
+<label><input type="checkbox" id="regionalEdges">自动验证同频道卫视、地方台及港澳分发节点</label>
+<small>仅适用于已授权目录。卫视限同台编码的公网 IPv4 端口 80 → 82 或 88、82 → 81。福州生活、少儿限同主机同路径升级 HTTPS。南宁影视娱乐和安顺新闻综合限同协议、原域名和频道路径对应的 CDN 清单及分片。港澳限指定 HTTPS 频道路径，可跟随同台节点迁移和单画质清单。不会永久添加新域名。</small>
 <label><input type="checkbox" id="autoEdges" checked>自动验证已授权央视来源的同频道动态节点（公网 IPv4 端口 82 → 81，仅限对应直播路径）</label>
 </div>
 <div class="panel"><h2>授权期限</h2><label>整组授权截止时间（本地时区）<input type="datetime-local" id="expires"></label><small id="saved"></small></div></section>

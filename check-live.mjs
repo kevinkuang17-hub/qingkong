@@ -3,7 +3,7 @@ import {mediaKind} from './media.mjs'
 import {channels} from './directory.mjs'
 const site=new URL('http://127.0.0.1:'+(process.env.PORT||3000))
 async function read(url,part=false){
- if(url.origin!==site.origin||url.username||url.password||!/^\/(api|live|buffer|quality|stream|video)\//.test(url.pathname))throw Error('非站内资源')
+ if(url.origin!==site.origin||url.username||url.password||!/^\/(api|live|mobile|buffer|quality|stream|video)\//.test(url.pathname))throw Error('非站内资源')
  const r=await fetch(url,{signal:AbortSignal.timeout(18000),redirect:'error',headers:part?{Range:'bytes=0-65535'}:{}})
  if(!r.ok){await r.body?.cancel();throw Error('HTTP '+r.status)}
  const chunks=[]
@@ -17,7 +17,7 @@ async function read(url,part=false){
  return Buffer.concat(chunks)
 }
 async function check(id){
- let url=new URL('/live/'+id+'.m3u8',site)
+ let url=new URL((mobile?'/mobile/':'/live/')+id+'.m3u8',site)
  for(let i=0;i<4;i++){
   const text=(await read(url)).toString().trim()
   if(!text.startsWith('#EXTM3U'))throw Error('清单无效')
@@ -32,7 +32,11 @@ async function check(id){
  throw Error('嵌套过深')
 }
 const snapshot=JSON.parse((await read(new URL('/api/status',site))).toString())
-const queue=snapshot.channels.filter(c=>!process.argv[2]||c.id===process.argv[2])
+const args=process.argv.slice(2)
+const mobile=args.includes('--mobile')
+const locals=new Set(channels.filter(c=>[3,6].includes(c[3])).map(c=>c[0]))
+const selected=args.filter(x=>x!=='--mobile')
+const queue=snapshot.channels.filter(c=>!selected.length||selected.includes(c.id)||selected.includes('--local')&&locals.has(c.id))
 const total=queue.length
 let ok=0,locked=0
 await Promise.all([0,1].map(async()=>{
