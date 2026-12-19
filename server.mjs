@@ -66,7 +66,7 @@ http.createServer(async(q,r)=>{
   return file(r,path==='/pair'?'public/pair.html':'public/pair.js')
  }
  if(path==='/api/session')return login(q,r)
- const user=viewer(q)
+ const user=viewer(q,path==='/api/status'||path==='/api/channels'?r:null)
  const accessible=id=>user.allow(id)&&active(id)
  if(q.method!=='GET'&&!(q.method==='HEAD'&&/^\/(?:live|mobile|safe|select|quality|video|buffer|stream)\//.test(path)))return r.writeHead(405).end()
  if(path==='/apps')return file(r,'public/apps.html')
@@ -126,7 +126,7 @@ http.createServer(async(q,r)=>{
   const {androidBuild,iosBuild}=releases()
   return r.end(JSON.stringify({androidBuild,iosBuild,viewer:user.name,total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('X-Qingkong-Build',webBuild);r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{channels:snapshot.channels,additions:snapshot.additions}:snapshot))}
+ if(path==='/api/status'){r.setHeader('X-Qingkong-Build',webBuild);r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{viewer:user.name,channels:snapshot.channels,additions:snapshot.additions}:snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(accessible)))

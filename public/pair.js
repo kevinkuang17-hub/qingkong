@@ -15,7 +15,7 @@ async function inspect(){
  el('user').textContent=data.name?'当前账号 · '+data.name:'请先在手机上登录观看账号'
  el('auth').hidden=!!data.name
  el('approve').hidden=!data.name
- message('只确认自己发起的登录。请勿确认他人发送的二维码。')
+ message('确认后该设备将保持登录。请只确认自己的设备，使用公共电视后记得退出。')
 }
 let active,timer
 function expire(note){

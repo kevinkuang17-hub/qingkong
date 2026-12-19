@@ -29,9 +29,12 @@ if [ -e .git ]; then
  [ "$(git rev-parse HEAD)" = "$rev" ] || fail '外层提交与内层不同，已停止'
 else
  # No git checkout outside. Export only tracked web runtime files.
+ for parent in mobile mobile/android mobile/android/res mobile/android/res/drawable; do
+  [ ! -L "$parent" ] || fail "目标是符号链接，停止更新 $parent"
+ done
  backup=$(mktemp -d "$dst-web-backup.XXXXXXXX")
  echo "原网页和服务代码备份在 $backup"
- git -C "$src" ls-tree -r --name-only "$rev" | grep -E '^([a-zA-Z0-9_-]+\.mjs|public/[a-zA-Z0-9._-]+|update-web\.sh|webclip\.plist)$' > "$backup/files"
+ git -C "$src" ls-tree -r --name-only "$rev" | grep -E '^([a-zA-Z0-9_-]+\.mjs|public/[a-zA-Z0-9._-]+|update-web\.sh|build-android\.sh|mobile/android/(TV\.java|AndroidManifest\.xml|build\.sh|res/drawable/icon\.xml)|webclip\.plist)$' > "$backup/files"
  while IFS= read -r f; do
   [ ! -L "$f" ] || fail "目标是符号链接，停止更新 $f"
   if [ -e "$f" ]; then

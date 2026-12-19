@@ -56,7 +56,7 @@ video::cue{font-family:system-ui,sans-serif;color:white;background:rgba(4,12,24,
 .pair-link{text-align:center;padding:10px;border:1px solid #496951;border-radius:12px;color:var(--lime);background:#1b302c}
 </style>
 <header><div class="brand"><img src="/logo.svg" width="36" height="36" alt="">晴空电视</div><input aria-label="搜索频道" placeholder="搜索频道、台号或地区" type="search"><a href="/apps">⇩ 下载客户端</a><button id="account">登录</button></header>
-<form id="signin" hidden><strong>观看账号</strong><a href="/pair" class="pair-link">▦　手机扫码登录</a><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
+<form id="signin" hidden><strong>观看账号</strong><small>此设备将保持登录。使用公共电视后请退出。</small><a href="/pair" class="pair-link">▦　手机扫码登录</a><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
 <main>
 <div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>频道快捷栏</small></h3><div id="rail"></div></aside></div>
 <div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
@@ -312,6 +312,10 @@ async function refresh(){
   const response=first?await initialStatus:await fetch('/api/status?compact=1',{cache:'no-store',signal:AbortSignal.timeout?.(8000)})
   const data=await response.json()
   if(!response.ok||!Array.isArray(data.channels))throw Error()
+  if(typeof data.viewer==='string'){
+   account=data.viewer
+   $('#account').textContent=account?account+' · 退出':'登录'
+  }
   const before=health[playing]
   for(const c of data.additions||[])if(!channels.some(x=>x[0]===c[0]))channels.push(c)
   const previous=state==='ready'&&JSON.stringify(channels.map(availability))

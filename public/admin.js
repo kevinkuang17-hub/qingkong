@@ -399,7 +399,7 @@ async function update(change){
   drawAccounts(data.audience)
   if(change?.action==='providers'){dirty=false;current=''}
   render(data,status)
-  if(change){if(!change.action)reset();message(change.action==='retryOffline'?'已安排轮检，受限线路保留冷却时间。':['account','public'].includes(change.action)?'观看权限已保存。':'已保存，后台正在检测。')}
+  if(change){if(!change.action)reset();message(change.action==='revoke'?'该账号所有设备已退出':change.action==='retryOffline'?'已安排轮检，受限线路保留冷却时间。':['account','public'].includes(change.action)?'观看权限已保存。':'已保存，后台正在检测。')}
   el('login').hidden=true
   document.querySelector('main').hidden=false
   if(!timer)timer=setInterval(()=>update(),5000)
@@ -469,6 +469,7 @@ function drawAccounts(data){
  for(const u of data.users)card('people',u.name+(u.disabled?' · 已停用':''),'账号授权 '+totalAccess(u)+' 台 · 同时可看公开频道',{
   编辑:()=>{el('person').scrollIntoView({block:'center'});editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access,u.include,u.exclude);el('pwd').value=''},
   [u.disabled?'启用':'停用']:()=>update({...u,action:'account',disabled:!u.disabled}),
+  退出所有设备:()=>confirm('让 '+u.name+' 的所有设备退出登录？')&&update({action:'revoke',name:u.name}),
   删除:()=>confirm('删除 '+u.name+' 的观看账号？')&&update({...u,action:'account',remove:true})
  })
 }

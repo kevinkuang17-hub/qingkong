@@ -74,7 +74,7 @@ export async function admin(q,r,report,status,retryOffline){
    q.setEncoding('utf8')
    for await(const p of q){body+=p;if(body.length>32768)return fail(413)}
    const change=JSON.parse(body)
-   if(['public','account'].includes(change.action))await changeAudience(change)
+   if(['public','account','revoke'].includes(change.action))await changeAudience(change)
    else if(change.action==='retryOffline'){if(!retryOffline())return fail(429)}
    else if(change.action==='providers')saveProviders(change)
    else{
