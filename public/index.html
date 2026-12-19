@@ -129,13 +129,13 @@ function captionControls(video,channel,player){
  button.refreshStatus=sync
 }
 let preferredHeight=0
-let reconnectTimer,attempts=0,watchdog,offlineSince=0
+let reconnectTimer,attempts=0,watchdog,lastPosition=-1,lastAdvance=0
 function stop(){
  clearTimeout(reconnectTimer);clearTimeout(watchdog)
  reconnectTimer=null
  const old=$('video')
  hls?.destroy();hls=null
- if(old){old.onerror=old.onwaiting=old.onplaying=old.onpause=null;old.pause();old.removeAttribute('src');old.load()}
+ if(old){old.onended=old.onerror=old.onwaiting=old.onplaying=old.onpause=null;old.pause();old.removeAttribute('src');old.load()}
 }
 function poster(){
  stop();playing=null
@@ -185,7 +185,7 @@ if(!nativeHLS&&!window.Hls&&!$('#engine').dataset.failed){
  return
 }
 const old=$('video'),muted=old?.muted,volume=old?.volume
-stop();playing=id;offlineSince=0
+stop();playing=id;lastPosition=-1;lastAdvance=Date.now()
 if(!resume){attempts=0;preferredHeight=0}
 const c=channels.find(c=>c[0]===id)
 hero.innerHTML='<video controls playsinline autoplay '+(!c?'loop muted':'')+'></video><div class="controls">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'<span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button hidden id="caption" aria-pressed="false">字幕检测中</button><button id="retry">重试</button><button id="close">关闭</button></div>'
@@ -198,9 +198,14 @@ function reconnect(){
  if(id==='demo'){m.textContent='测试片连接失败';return}
  const delay=Math.min(20,2**Math.min(++attempts,5))
  m.textContent='连接中断，'+delay+' 秒后重连'
- reconnectTimer=setTimeout(()=>{reconnectTimer=null;if(v===$('video')&&playing===id)play(id,true)},delay*1000)
+ reconnectTimer=setTimeout(()=>{reconnectTimer=null
+  if(v!==$('video')||playing!==id)return
+  if(!v.error&&!v.ended&&v.readyState>=3&&v.currentTime!==lastPosition)return
+  if(!live.includes(id)){m.textContent='等待线路恢复';reconnect();return}
+  play(id,true)},delay*1000)
 }
 v.onerror=reconnect
+if(c)v.onended=reconnect
 v.onwaiting=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},12000)}
 v.onpause=()=>clearTimeout(watchdog)
 v.onplaying=()=>{
@@ -297,7 +302,8 @@ async function refresh(){
   const response=first?await initialStatus:await fetch('/api/status?compact=1',{cache:'no-store',signal:AbortSignal.timeout?.(8000)})
   const data=await response.json()
   if(!response.ok||!Array.isArray(data.channels))throw Error()
-  const before=health[playing]?.version
+  const before=health[playing]
+  for(const c of data.additions||[])if(!channels.some(x=>x[0]===c[0]))channels.push(c)
   const previous=JSON.stringify(channels.map(availability))
   health=Object.fromEntries(data.channels.map(item=>[item.id,item]))
   live=channels.map(c=>c[0]).filter(id=>['online','fallback'].includes(health[id]?.state))
@@ -305,14 +311,20 @@ async function refresh(){
    const player=$('video')
    const item=health[playing]
    if(item?.captions)$('#caption')?.refreshStatus?.()
-   if(item?.state!=='offline')offlineSince=0
-   else offlineSince||=Date.now()
-   const draining=offlineSince&&player&&!player.paused&&(item?.continuous||Date.now()-offlineSince<50000&&player.readyState>=3)
-   if(!live.includes(playing)&&player&&!draining){
-    stop()
-    hero.innerHTML='<div class="poster"><h1>'+channels.find(c=>c[0]===playing)[2]+'</h1><p>直播源暂不可用，恢复后自动重连。</p><button id="close">关闭</button></div>'
-    $('#close').onclick=()=>{poster();render()}
-   }else if(live.includes(playing)&&before!==health[playing]?.version&&(!health[playing]?.continuous||!$('video')))play(playing,true)
+   if(!item||['locked','expired','empty'].includes(item.state)){
+    poster()
+    $('#notice').textContent=item?.state==='locked'?'观看权限已变更，请重新登录':'频道已停止提供'
+    render()
+   }else if(player){
+    // A probe or a new route version is not a playback failure.
+    const moved=player.currentTime!==lastPosition
+    if(moved||player.paused){lastPosition=player.currentTime;lastAdvance=Date.now()}
+    const stalled=!player.paused&&!moved&&Date.now()-lastAdvance>=15000
+    const recovered=live.includes(playing)&&(!['online','fallback'].includes(before?.state)||item.version!==before?.version)
+    if(live.includes(playing)&&(stalled||recovered&&(player.error||player.ended||reconnectTimer&&!moved&&player.readyState<3))){
+     play(playing,true)
+    }
+   }
   }
   state='ready'
   $('#status').textContent=live.length?'可播放 '+live.length+' 台':'暂无可播放频道，可使用测试片检查播放器。'

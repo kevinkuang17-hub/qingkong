@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import {randomBytes,randomInt,scrypt,timingSafeEqual} from 'node:crypto'
 import {promisify} from 'node:util'
-import {channels,groups} from './directory.mjs'
+import {groupOf,groups} from './directory.mjs'
 const derive=promisify(scrypt),file='private/audience.json'
-const sessions=new Map(),attempts=new Map(),groupOf=new Map(channels.map(([id,,,g])=>[id,g]))
+const sessions=new Map(),attempts=new Map()
 const random=()=>randomBytes(32).toString('hex')
 const suggested=['cctv1','cctv4','cctv13','cctv14','gdtv','gztv']
 let db=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{public:[],include:suggested,exclude:[],users:[]}

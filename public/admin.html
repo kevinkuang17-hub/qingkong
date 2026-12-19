@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/admin.css?v=323"></head><body>
+<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/admin.css?v=325"></head><body>
 <output id="message" role="status"></output>
 <div id="login"><div class="panel"><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><h1>登录管理控制台</h1><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" placeholder="请输入管理密钥" required></label><button type="submit">进入管理</button></form><p>在服务器运行 <code>./setup-admin.sh</code> 获取密钥。刷新或关闭页面后需要重新登录。</p><a href="/">← 返回观看</a></div></div>
 <main hidden><aside><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><nav><small>自动接入</small><button data-tab="sources"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg>来源管理</button>
@@ -32,6 +32,8 @@
 <section id="rules" hidden><div class="panel"><h2>按目录自动接入</h2><p>仅选择有权转播现有及后续来源的目录。新增来源检测通过后自动接入。公开目录不代表拥有转播权限，HTTP 明文传输可能被篡改。</p>
 <button type="button" id="assist">一键配置自动补源</button>
 <p>选中当前全部目录和下方三项同频道验证，保留已排除来源。核对授权范围与期限后保存，后台会持续查找、检测和切换。</p>
+<label><input type="checkbox" id="expandStations" checked>自动发现并接入新频道</label>
+<p>从已授权的 Guovin 和 suxuang 目录识别中文电视台，每批最多试播 4 台，连续通过 3 轮播放检测后加入对应分组。账号和游客的整组权限也包含新台。关闭会停止自动发现及其线路接入。</p>
 <div id="scopes" class="choices"></div><div class="tools"><small id="managed"></small><button type="button" id="offScopes">关闭目录自动接入</button></div></div>
 <div class="panel"><h2>动态节点</h2><label><input type="checkbox" id="channelEdges">自动验证所选目录的同频道分发节点</label>
 <small>仅在有分发授权时开启。允许央视公网 80 → 82、8181 → 88 及广东体育、珠江、翡翠、明珠的特定 HTTPS 路径。支持同频道 HTTPS 节点迁移和单画质清单，不永久信任新域名。</small>
@@ -68,4 +70,4 @@
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
 <a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
 </section>
-</div></main><script src="/channels.js"></script><script src="/admin.js?v=323"></script></body></html>
+</div></main><script src="/channels.js"></script><script src="/admin.js?v=325"></script></body></html>

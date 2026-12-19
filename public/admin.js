@@ -214,6 +214,7 @@ function providers(data,status){
  const missing=new Set(status.channels.filter(c=>!c.healthy).map(c=>c.id))
  const stamp=JSON.stringify([rule,data.candidates,needed,[...missing]])
  if(dirty||stamp===current)return
+ el('expandStations').checked=rule.expand!==false
  el('regionalEdges').checked=rule.regionalEdges===true
  el('channelEdges').checked=rule.channelEdges===true
  el('autoEdges').checked=rule.autoEdges!==false
@@ -277,7 +278,7 @@ el('batch').oninput=e=>{
 }
 el('assist').onclick=()=>{
  for(const box of el('scopes').querySelectorAll('input'))box.checked=true
- for(const id of ['autoEdges','channelEdges','regionalEdges'])el(id).checked=true
+ for(const id of ['autoEdges','channelEdges','regionalEdges','expandStations'])el(id).checked=true
  changeRules()
  message('已勾选当前目录和同频道验证。请核对转播及分发权限后保存。')
 }
@@ -305,7 +306,7 @@ el('batch').onsubmit=e=>{
  for(const box of el('cdnChoices').querySelectorAll('input[data-rotate]:checked:enabled'))(rotation[box.dataset.rotate]??=[]).push(box.value)
  if(Object.keys(rotation).length&&!confirm('动态节点允许上游选择新的公网 IP，仅限可信来源的同频道路径和已选协议、端口。确认开启？'))return
  el('batch').inert=true
- update({action:'providers',origins,directories,excluded:[...excluded],cdns,rotation,regionalEdges:el('regionalEdges').checked,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
+ update({action:'providers',expand:el('expandStations').checked,origins,directories,excluded:[...excluded],cdns,rotation,regionalEdges:el('regionalEdges').checked,channelEdges:el('channelEdges').checked,autoEdges:el('autoEdges').checked,until:origins.length||directories.length?new Date(el('expires').value).toISOString():null}).finally(()=>{el('batch').inert=false})
 }
 el('address').value=location.origin+'/live.m3u'
 el('copy').onclick=async()=>{
@@ -316,6 +317,10 @@ function showHealth(data){
  const a=data.auto
  if(a)el("auto").textContent=(a.checked?"公开目录 "+a.directories+"/"+(a.total||3)+" · 匹配 "+a.matched+" 台 · HTTP 候选 "+(a.http||0)+" 台 · HTTPS 候选 "+a.eligible+" 台 · 已批准 "+a.approved+" 台":"正在同步公开目录")+" · 本地清单 "+a.files+" 份"+(a.errors?" · 配置异常 "+a.errors+" 项":"")
  if(a?.checked)el('auto').textContent+=' · 发现 '+a.discoveredLines+' 条线路 · 规则内 '+a.authorizedLines+' 条 · 待确认 '+a.pending.length+' 台 · 最近搜索 '+new Date(a.checked).toLocaleTimeString('zh-CN')
+ if(a?.expansion){
+  const e=a.expansion
+  el('auto').textContent+=' · 新台候选 '+e.found+' · 试播中 '+e.testing+' · 已纳入 '+e.added+'/'+e.limit
+ }
  const time=t=>t?new Date(t).toLocaleTimeString('zh-CN'):''
  el('sync').textContent=(data.localError?'本地配置异常 · ':'')+({pending:'订阅搜索中',off:'未开启远程订阅',ok:'订阅同步成功',error:'订阅同步失败'}[data.sync]||'')+(data.syncedAt?' · 上次成功 '+time(data.syncedAt):'')+' · 检测清单更新、分片格式与重复内容，未核验画面台标'
  const configured=data.channels.filter(x=>x.count>0).length
@@ -372,6 +377,18 @@ async function update(change){
   const data=await response.json()
   if(request!==requestNumber)return
   const status=data.status
+  for(const row of status.additions||[]){
+   if(names.has(row[0]))continue
+   const [id,brand,title]=row
+   names.set(id,brand+' '+title);channels.push(row)
+   el('channel').add(new Option(names.get(id),id))
+   for(const key of ['guests','rights']){
+    if(el(key+'List').querySelector('output')){
+     const r=selection(key)
+     options(key,r.access,r.include,r.exclude)
+    }
+   }
+  }
   drawAccounts(data.audience)
   if(change?.action==='providers'){dirty=false;current=''}
   render(data,status)

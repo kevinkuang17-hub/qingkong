@@ -1,3 +1,4 @@
+import {scanStations} from './expansion.mjs'
 import {extra} from './directory.mjs'
 import {autoEligible,external,contradicts} from './network.mjs'
 import fs from 'node:fs'
@@ -87,8 +88,9 @@ export async function discover(get){
    const body=await get(url,AbortSignal.timeout(15000),global?8388608:2097152)
    const multicast=new Set()
    const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
-   if(!items.length)throw Error('empty directory')
-   cache.set(region,{multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
+   const stations=['regional','localtv'].includes(region)?scanStations(body):[]
+   if(!items.length&&!stations.length)throw Error('empty directory')
+   cache.set(region,{stations,multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
   }))
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
@@ -173,6 +175,22 @@ export function automatic(){
  }
  stats.files=inbox.size
  return out
+}
+
+export function stationCandidates(rule,now=Date.now()){
+ if(rule?.expand===false||!(Date.parse(rule?.until)>now))return []
+ const blocked=new Set(),rows=new Map()
+ for(const [region,list] of cache){
+  if(now-list.at>=3600000)continue
+  for(const known of list.items)blocked.add(known.url.href)
+  for(const item of list.stations){
+   const row=rows.get(item.url)||{...item,height:0,directories:[]}
+   if(row.id!==item.id)blocked.add(item.url)
+   if(rule.directories?.includes(region)&&!row.directories.includes(region))row.directories.push(region)
+   rows.set(item.url,row)
+  }
+ }
+ return [...rows.values()].filter(x=>x.directories.length&&!blocked.has(x.url))
 }
 
 export function candidates(){

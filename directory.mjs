@@ -109,6 +109,7 @@ export const extra=[
 ]
 for(const [id,title,group,tag,brand=id.toUpperCase()] of extra)channels.push([id,brand,title,group,tag])
 export const ids=channels.map(c=>c[0])
+export const groupOf=new Map(channels.map(([id,,,g])=>[id,g]))
 export function baseURL(){
  const env=fs.existsSync('.env')?fs.readFileSync('.env','utf8'):''
  const domain=process.env.TV_DOMAIN||env.match(/^TV_DOMAIN=([\w.-]+)\s*$/m)?.[1]

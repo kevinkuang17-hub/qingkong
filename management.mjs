@@ -22,6 +22,7 @@ export function saveProviders(change){
  if(enabled&&!(Date.parse(change.until)>Date.now()))throw Error()
  if(excluded.some(v=>change.origins.includes(v)))throw Error()
  const rule={origins:[...new Set(change.origins)],directories:[...new Set(directories)],excluded:[...new Set(excluded)],until:enabled?new Date(change.until).toISOString():null}
+ rule.expand=(change.expand??existing.expand)!==false
  rule.cdns={}
  rule.autoEdges=(change.autoEdges??existing.autoEdges)!==false
  rule.channelEdges=(change.channelEdges??existing.channelEdges)===true

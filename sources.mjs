@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import {ids,channels} from './directory.mjs'
 export {ids}
-function norm(s){
+export function norm(s){
  return s.normalize('NFKC').toLowerCase()
   .replace(/[頭國際贛廈峽樂娛]/g,x=>'头国际赣厦峡乐娱'['頭國際贛廈峽樂娛'.indexOf(x)])
   .replace(/[廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭]/g,x=>'广东体育台电视澳门资讯频道综艺闻财经儿录无线济凤凰湾龙宁辽贵云赛竞卫区苏兰'['廣東體育臺電視澳門資訊頻道綜藝聞財經兒錄無線濟鳳凰灣龍寧遼貴雲賽競衛區蘇蘭'.indexOf(x)])

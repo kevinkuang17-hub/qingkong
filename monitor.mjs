@@ -1,6 +1,7 @@
 import {mediaKind,startup,videoPTS} from './media.mjs'
 import {variants} from './quality.mjs'
-import {expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
+import {stageStations,restoreStations,additions} from './expansion.mjs'
+import {stationCandidates,expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
 import {ids,local,parse} from './sources.mjs'
@@ -61,7 +62,7 @@ const valid=s=>s&&Date.parse(s.until)>Date.now()
 const details={},subCache=new Map(),checks=new Map(),urgent=new Set()
 let ownOrigin,sync='off',syncedAt=0,localError=false,busy=false
 export function status(){
- return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
+ return {additions,auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
   const row=details[id]||{state:'empty'}
   const state=config[id]&&!valid(config[id])?'expired':config[id]&&!published(id)?'checking':row.state
   const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.directories<stats.total?'目录不完整，等待重试':stats.multicastOnly.includes(id)?'仅发现组播，需转为 HLS':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
@@ -467,7 +468,9 @@ async function probe(id,candidates){
  if(old&&(!valid(old)||!lines.some(s=>valid(s)&&retained(s))))delete config[id]
  const active=lines.filter(valid)
  const previous=poolsById.get(id)?.ready||[]
- const pool={allowed:active,ready:previous.filter(x=>x.confirmedAt>Date.now()-90000&&active.some(a=>fingerprint(a)===fingerprint(x)))}
+ // A probe window is a scheduling decision, not a revocation. Keep
+ // already buffered media readable while the actual grant is unchanged.
+ const pool={allowed:eligible,ready:previous.filter(x=>x.confirmedAt>Date.now()-90000&&active.some(a=>fingerprint(a)===fingerprint(x)))}
  poolsById.set(id,pool)
  const force=urgent.delete(id)
  const checked=[]
@@ -695,6 +698,25 @@ export async function poll(){
   add(read(automatic,{}),3,'import')
   const found=candidates(),rule=read(providers,{})
   const matched=matchProviders(found,rule,Date.now(),Infinity)
+  const extra=stationCandidates(rule)
+  const expanded=matchProviders(extra,rule,Date.now(),6)
+  const verified=id=>{
+   if(!published(id))return false
+   const head=expanded[id]
+   return [head,...head.alternates||[]].some(s=>fingerprint({...s,key:'directory'})===fingerprint(config[id]))
+  }
+  const failed=id=>details[id]?.state==='offline'&&!details[id].deferred
+  const workingHosts=new Set(ids.filter(id=>published(id)).map(id=>new URL(config[id].url).hostname))
+  const stage=stageStations(extra,expanded,verified,Date.now(),failed,workingHosts)
+  stats.expansion=stage.counts
+  for(const id of stage.dropped){
+   poolsById.delete(id);running.delete(id);delete config[id];delete details[id];urgent.delete(id)
+  }
+  for(const id of [...stage.pending,...additions.map(c=>c[0])]){
+   pools[id]??=[]
+   if(expanded[id])matched[id]=expanded[id]
+  }
+  const scanning=[...ids,...stage.pending]
   add(matched,3,'directory')
   stats.approved+=stats.pending.filter(id=>matched[id]).length
   stats.pending=stats.pending.filter(id=>!matched[id])
@@ -703,7 +725,7 @@ export async function poll(){
   stats.authorizedLines=Object.values(matched).reduce((total,s)=>total+1+(s.alternates?.length||0),0)
   // Missing channels should request fresh catalog data even with zero routes.
   if(rule.directories?.length&&valid(rule)&&ids.some(id=>!pools[id].length))expedite()
-  for(const id of ids){
+  for(const id of scanning){
    const unique=new Map()
    for(const line of pools[id].sort((x,y)=>x.priority-y.priority)){
     if(!unique.has(line.url)||!valid(unique.get(line.url)))unique.set(line.url,line)
@@ -711,7 +733,7 @@ export async function poll(){
    pools[id]=[...unique.values()]
   }
   const priority=id=>urgent.has(id)?0:config[id]?1:!details[id]?.count?2:3
-  const queue=[...ids].sort((a,b)=>priority(a)-priority(b)),keep=new Set()
+  const queue=[...ids].sort((a,b)=>priority(a)-priority(b)).concat(stage.pending),keep=new Set()
   for(const id of queue){
    const lines=pools[id]
    for(const s of lines)if(valid(s))keep.add(id+fingerprint(s))
@@ -730,6 +752,7 @@ export async function poll(){
 }
 export function startMonitor(origin){
  ownOrigin=origin
+ restoreStations()
  loadOrder()
  setInterval(()=>{
   try{saveOrder()}catch(e){console.warn('线路顺序缓存更新失败',e.code)}
