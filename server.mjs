@@ -131,7 +131,7 @@ const web=http.createServer(async(q,r)=>{
  }
  if(path==='/admin.js'||path==='/admin.css')return file(r,'public'+path)
  if(path==='/')return file(r,'public/index.html')
- if(['/logo.svg','/touch.png','/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
+ if(['/logo.svg','/touch.png','/wall.jpg','/hls.js'].includes(path)){r.setHeader('Cache-Control','public, max-age=86400');return file(r,'public'+path)}
  if(path==='/channels.js'){
   r.setHeader('content-type','text/javascript; charset=utf-8')
   return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))

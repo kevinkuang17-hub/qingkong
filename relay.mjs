@@ -452,7 +452,7 @@ export class Window {
    let batch
    if(backup){
     // Hedge a slow request, but give the active feed preference.
-    const other=Promise.race([wait(!this.rows.length?350:this.rows.length<3||this.pace?.stressed?450:1000),first.catch(()=>null)]).then(async completed=>{
+    const other=Promise.race([wait(!this.rows.length?200:this.rows.length<3||this.pace?.stressed?400:950),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
      // A stalled standby must not consume the entire playback reserve.
      // Stagger requests, give aligned segments priority and stop scheduling
@@ -530,7 +530,7 @@ function discard(win){
  win.clear();sessions.delete(win.id)
 }
 setInterval(()=>{
- for(const win of sessions.values())if(!win.loading&&Date.now()-win.touched>45000)discard(win)
+ for(const win of sessions.values())if(!win.loading&&Date.now()-win.touched>60000)discard(win)
  for(const [id,until] of cool)if(until<Date.now())cool.delete(id)
 },10000).unref()
 export function continuous(id,pools){

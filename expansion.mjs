@@ -5,16 +5,18 @@ import {norm,identify} from './sources.mjs'
 import {external} from './network.mjs'
 
 export const additions=[]
-const path='private/discovered.json',limit=Math.max(8,Math.min(128,Number(process.env.TV_EXPAND_LIMIT)||32))
+const path='private/discovered.json',limit=Math.max(8,Math.min(128,Number(process.env.TV_EXPAND_LIMIT)||64))
 const byName=new Map()
 const districts=/^(广东|广州|深圳|东莞|珠海|佛山|中山|汕头|江门|惠州|潮州|汕尾|湛江|阳江|茂名|揭阳|肇庆|清远|韶关|梅州|河源|云浮)/
 function station(title){
  if(['新闻综合','生活资讯','公共频道','电视新闻'].includes(title))return
  if(!/^[\u4e00-\u9fff]{3,14}$/.test(title)||identify(title)||identify(title+'频道'))return
- if(!/^(?:[\u4e00-\u9fff]{2,7})(?:电视台|卫视|新闻综合|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐)$/.test(title))return
+ if(!/^(?:[\u4e00-\u9fff]{2,7})(?:电视台|卫视|新闻综合|经济生活|新闻资讯|文化生活|社会经济|科技教育|公共新闻|都市生活|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|国际|一套|二套|三套)$/.test(title))return
  const group=title.startsWith('香港')?1:title.startsWith('澳门')?2:districts.test(title)?3:title.endsWith('卫视')?4:6
  const id='auto'+createHash('sha256').update(title).digest('hex').slice(0,16)
- return [id,'自动',title,group]
+ const city=title.match(/^([\u4e00-\u9fff]{2,4}?)(?:电视台|卫视|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|科技|国际|一套|二套|三套)/)?.[1]
+ const brand=city?(title.endsWith('卫视')?city:city+'电视'):'地方台'
+ return [id,brand,title,group]
 }
 export function scanStations(text){
  const rows=[]

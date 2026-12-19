@@ -105,7 +105,7 @@ export async function discover(get){
    if(body===undefined)throw lastErr||Error('catalog')
    const multicast=new Set()
    const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
-   const stations=['regional','localtv'].includes(region)?scanStations(body):[]
+   const stations=['regional','localtv','regionalExtra','cn'].includes(region)?scanStations(body):[]
    if(!items.length&&!stations.length)throw Error('empty directory')
    cache.set(region,{stations,multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
   }))
