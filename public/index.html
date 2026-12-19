@@ -54,17 +54,22 @@ video::cue{font-family:system-ui,sans-serif;color:white;background:rgba(4,12,24,
  html,body{overflow:auto;height:auto}main{display:block}.player-wrap,.poster{height:55vh}#grid{max-height:60vh}
 }
 .pair-link{text-align:center;padding:10px;border:1px solid #496951;border-radius:12px;color:var(--lime);background:#1b302c}
+.hide-off{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#becada;cursor:pointer;white-space:nowrap;user-select:none}
+.hide-off input{width:15px;height:15px;margin:0;padding:0;accent-color:var(--lime);cursor:pointer}
 </style>
 <header><div class="brand"><img src="/logo.svg" width="36" height="36" alt="">晴空电视</div><input aria-label="搜索频道" placeholder="搜索频道、台号或地区" type="search"><a href="/apps">⇩ 下载客户端</a><button id="account">登录</button></header>
 <form id="signin" hidden><strong>观看账号</strong><small>此设备将保持登录。使用公共电视后请退出。</small><a href="/pair" class="pair-link">▦　手机扫码登录</a><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
 <main>
 <div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>频道快捷栏</small></h3><div id="rail"></div></aside></div>
-<div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
+<div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><label class="hide-off"><input type="checkbox" id="liveOnly" checked>仅看可播</label><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
 <nav class="tabs" aria-label="频道分类"></nav><div id="grid"></div>
 <footer><span id="status" role="status">正在读取频道状态…</span><button id="test">▷ 高清播放测试</button></footer><div class="qk-credit qk-live"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></main>
 <script src="/channels.js"></script><script async src="/hls.js" id="engine" onerror="this.dataset.failed=1"></script><script>
 const $=s=>document.querySelector(s),hero=$('.hero')
-let tab=groups.length-2,fav=[],live=[],hls,recent=[]
+let tab=groups.length-2,fav=[],live=[],hls,recent=[],liveOnly=true
+try{liveOnly=localStorage.getItem('liveOnly')!=='off'}catch{}
+$('#liveOnly').checked=liveOnly
+$('#liveOnly').onchange=()=>{liveOnly=$('#liveOnly').checked;try{localStorage.setItem('liveOnly',liveOnly?'on':'off')}catch{}render()}
 try{recent=JSON.parse(localStorage.recent||'[]')}catch{}
 if(!Array.isArray(recent))recent=[]
 const brands={gdnews:'GDTV',gdzj:'GDTV',gdmovie:'GDTV',gdkids:'GDTV',gdshow:'GDTV',gdedu:'GDTV',gztv:'GZTV',phoenix:'凤凰卫视',phoenixnews:'凤凰卫视',rthk32:'RTHK 32',tdmsports:'TDM',tdmshow:'TDM',tdmsat:'TDM',dwenglish:'DW',nhkworld:'NHK',bbcnews:'BBC',trtworld:'TRT',sichuan:'SCTV',hunan:'HNTV',zhejiang:'ZJTV',jiangsu:'JSTV',beijing:'BRTV',dragon:'东方卫视'}
@@ -75,7 +80,7 @@ function lineup(){
 }
 function refreshRail(){
  const rail=$('#rail'),top=rail.scrollTop
- const permitted=channels.filter(availability)
+ const permitted=channels.filter(c=>availability(c)&&(!liveOnly||!live.length||live.includes(c[0])))
  const picks=permitted.length<=6?permitted:[...new Set([...recent,...fav,...permitted.map(c=>c[0])])].map(id=>permitted.find(c=>c[0]===id)).filter(Boolean).slice(0,6)
  rail.innerHTML=picks.map(c=>'<button data-play="'+c[0]+'" '+(live.includes(c[0])?'':'disabled ')+'class="'+(playing===c[0]?'chosen':'')+'"><b>'+brand(c)+'</b>'+c[2]+'</button>').join('')||'<p>'+(state==='loading'?'正在同步频道…':'暂无已开放频道')+'</p>'
  rail.scrollTop=top
@@ -175,8 +180,9 @@ function render(){
  $('nav').scrollLeft=left
  const all=channels.filter(c=>term?norm(c[0]+c[1]+brand(c)+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||tab===c[3]||tab===groups.length-1&&fav.includes(c[0]))
  const available=all.filter(c=>live.includes(c[0]))
- const list=all.filter(availability)
- $('#count').textContent=state==='ready'?'已开放 '+list.length+' 台 · 可播 '+available.length+' 台':''
+ const open=all.filter(availability)
+ const list=(liveOnly&&live.length?available:open).slice().sort((a,b)=>Number(live.includes(b[0]))-Number(live.includes(a[0])))
+ $('#count').textContent=state==='ready'?'可播 '+available.length+' 台'+(open.length>available.length?' · 共开放 '+open.length+' 台':''):''
  $('#grid').innerHTML=list.map(c=>{
   const ok=live.includes(c[0]),active=c[0]===playing
   const color=['#f2f6ff','#91d7ff','#ffce88','#95ebce','#d4b7ff','#9ae6ff','#85dacf'][c[3]]

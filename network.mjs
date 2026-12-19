@@ -192,7 +192,14 @@ export async function request(value,{signal,headers={},own=false,source}={}){
     const edge=stationHop(source,url,next)
     if(edge){source={...source,edge};url=new URL(edge);continue}
    }
-   if(url.protocol==='https:'&&next.protocol==='http:')throw Error('downgrade')
+   if(url.protocol==='https:'&&next.protocol==='http:'){
+    if(source.anyEdge&&!next.port&&!source.anyEdge.excluded?.includes('https://'+next.hostname)){
+     const upgraded=new URL(next);upgraded.protocol='https:'
+     const cid=source.channelId||channel(new URL(source.url).pathname)
+     if(!contradicts(cid,upgraded)){url=upgraded;continue}
+    }
+    throw Error('downgrade')
+   }
    const id=source.channelId||channel(new URL(source.url).pathname)
    if(contradicts(id,next))throw Error('mismatch')
    if(!hops&&/\/expired\.html?$/i.test(next.pathname))throw Error('expiredLink')
@@ -209,12 +216,14 @@ export async function request(value,{signal,headers={},own=false,source}={}){
 // Sharing short-lived origin sockets avoids a TCP/TLS handshake per fragment.
 const poolOptions={keepAlive:true,keepAliveMsecs:10000,maxSockets:96,maxFreeSockets:24,timeout:20000,noDelay:true}
 const agents={'http:':new http.Agent(poolOptions),'https:':new https.Agent(poolOptions)}
+const defaultHeaders={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',Accept:'*/*'}
 function getOnce(value,{signal,headers,own,follow}){
  if(own)return fetch(value,{signal,headers,redirect:'error'})
  const u=external(value)
  const client=u.protocol==='https:'?https:http
+ const reqHeaders={...defaultHeaders,...headers}
  return new Promise((resolve,reject)=>{
-  client.get(u,{lookup,signal,headers,agent:agents[u.protocol],autoSelectFamily:true,autoSelectFamilyAttemptTimeout:500},res=>{
+  client.get(u,{lookup,signal,headers:reqHeaders,agent:agents[u.protocol],autoSelectFamily:true,autoSelectFamilyAttemptTimeout:500},res=>{
    const status=res.statusCode
    if([301,302,303,307,308].includes(status)&&res.headers.location){
     res.destroy()
