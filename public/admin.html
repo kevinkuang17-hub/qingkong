@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/admin.css?v=315"></head><body>
+<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/admin.css?v=322"></head><body>
 <output id="message" role="status"></output>
 <div id="login"><div class="panel"><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><h1>登录管理控制台</h1><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" placeholder="请输入管理密钥" required></label><button type="submit">进入管理</button></form><p>在服务器运行 <code>./setup-admin.sh</code> 获取密钥。刷新或关闭页面后需要重新登录。</p><a href="/">← 返回观看</a></div></div>
 <main hidden><aside><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><nav><small>自动接入</small><button data-tab="sources"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg>来源管理</button>
@@ -56,14 +56,15 @@
 <section id="catalog" hidden><div class="panel"><h2 id="catalogTitle">公开目录候选</h2><p>可将单条候选填入线路编辑器，确认授权并保存。</p>
 <div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="catalogQuery" aria-label="搜索频道、域名或 IP" placeholder="搜索频道、域名或 IP"></label><select aria-label="筛选状态" id="catalogFilter"><option value="">全部画质</option><option value="hd">720p 及以上</option><option value="full">1080p 及以上</option></select></div>
 <div id="candidates"></div><div class="empty" id="catalogEmpty" hidden>暂无符合条件的记录</div></div></section>
-<section id="accounts" hidden><div class="panel"><h2>公开观看范围</h2><p>游客与登录用户均可看公开分组。关闭全部公开分组后仅授权用户可观看直播。停用账号会注销该账号，公开内容仍可访问。</p>
-<div id="guests" class="choices"></div><button id="savePublic">保存公开范围</button>
+<section id="accounts" hidden><div class="panel"><h2>公开观看范围</h2><p>所有人都能观看公开频道。勾选整组会包含未来新增频道，可单独取消组内频道。搜索只筛选列表，整组操作对全部频道生效。</p>
+<button id="useSuggested">载入推荐的 6 台（保存后生效）</button>
+<div id="guests" class="choices"></div><div id="guestsList" class="access-list"></div><button id="savePublic">保存公开范围</button>
 </div><div class="panel"><h2>观看账号</h2><form id="person"><div class="row"><label>观看账号<input required id="uname" pattern="[a-z0-9_.\-]{3,32}" placeholder="3–32 位小写字母、数字、点、下划线或横线"></label>
 <label>密码<input id="pwd" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位，编辑时留空保留原密码"></label></div>
-<p>额外授权分组</p><div id="rights" class="choices"></div>
-<button type="submit">保存账号</button><button type="button" id="newPerson">新建 / 清空</button></form></div><div class="panel"><h2>账号列表</h2><div id="people"></div></div></section>
+<p>账号额外权限 · 可选整组或单台。停用账号将注销该账号，公开频道仍可观看。</p><div id="rights" class="choices"></div>
+<div id="rightsList" class="access-list"></div><button type="submit">保存账号</button><button type="button" id="newPerson">新建 / 清空</button></form></div><div class="panel"><h2>账号列表</h2><div id="people"></div></div></section>
 <section id="feed" class="panel" hidden><h2>晴空电视订阅</h2><p id="totals"></p>
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
 <a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
 </section>
-</div></main><script src="/channels.js"></script><script src="/admin.js?v=316"></script></body></html>
+</div></main><script src="/channels.js"></script><script src="/admin.js?v=322"></script></body></html>

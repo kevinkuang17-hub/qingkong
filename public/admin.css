@@ -136,3 +136,14 @@ nav button{font-size:13px;letter-spacing:0}
 nav svg{display:none}
 }
 @media(max-width:355px){nav button{font-size:12px}}
+.access-list{margin:14px 0;border:1px solid #304257;border-radius:14px;overflow:hidden}
+.access-list .filters,.access-list label{display:flex;align-items:center;gap:9px}
+.access-list .filters{padding:12px;flex-wrap:wrap;background:#172538}
+.access-list input[type=search]{flex:1 1 180px;min-width:0}
+.access-list input[type=checkbox]{width:18px;height:18px;flex:none}
+.access-list output{color:#b4ef85}
+.stationGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));max-height:320px;overflow:auto;overscroll-behavior:contain;padding:6px;gap:4px}
+.access-list label{cursor:pointer;flex-direction:row;padding:10px 7px;border-radius:8px;font-size:14px}
+.stationGrid label:has(:checked){background:#213833;color:#c9fda5}
+.stationGrid label:hover{background:#24364c}
+.stationGrid label[hidden]{display:none}

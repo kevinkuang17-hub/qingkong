@@ -364,7 +364,7 @@ async function update(change){
   drawAccounts(data.audience)
   if(change?.action==='providers'){dirty=false;current=''}
   render(data,status)
-  if(change){if(!change.action)reset();message('已保存，后台正在检测。')}
+  if(change){if(!change.action)reset();message(['account','public'].includes(change.action)?'观看权限已保存。':'已保存，后台正在检测。')}
   el('login').hidden=true
   document.querySelector('main').hidden=false
   if(!timer)timer=setInterval(()=>update(),5000)
@@ -388,29 +388,60 @@ el('cancel').onclick=reset
 el('logout').onclick=()=>location.reload()
 
 let lastAudience='',editingDisabled=false
-function options(id,access){
- el(id).replaceChildren()
+function options(id,access,include=[],exclude=[]){
+ const root=el(id),list=el(id+'List')
+ root.replaceChildren()
+ list.innerHTML='<div class="filters"><input type="search" placeholder="搜索频道、地区或分组"><label><input type="checkbox">只看已选</label><output></output></div><div class="stationGrid"></div>'
+ const [search,only]=list.querySelectorAll('input'),grid=list.lastElementChild
+ const rows=channels.map(([key,,,g])=>{
+  const label=document.createElement('label'),box=document.createElement('input')
+  box.type='checkbox';box.value=key;box.dataset.group=g
+  box.checked=!exclude.includes(key)&&(access.includes(g)||include.includes(key))
+  label.append(box,names.get(key));grid.append(label)
+  return {box,label,g,text:[key,names.get(key),groups[g]].join(' ').toLowerCase()}
+ })
+ function filter(){
+  const term=search.value.trim().toLowerCase()
+  for(const r of rows)r.label.hidden=(only.checked&&!r.box.checked)||!r.text.includes(term)
+  list.querySelector('output').textContent='已选 '+rows.filter(r=>r.box.checked).length+' / '+rows.length+' 台'
+ }
+ search.oninput=filter;list.onchange=filter;filter()
  groups.slice(0,-2).forEach((g,i)=>{
   const l=document.createElement('label'),b=document.createElement('input')
   b.type='checkbox';b.value=i;b.checked=access.includes(i)
-  l.append(b,g+'　');el(id).append(l)
+  b.onchange=()=>{for(const r of rows)if(r.g===i)r.box.checked=b.checked;filter()}
+  l.append(b,g+'　');root.append(l)
  })
 }
-const selectedGroups=id=>Array.from(el(id).querySelectorAll(':checked'),x=>Number(x.value))
+function selection(id){
+ const access=Array.from(el(id).querySelectorAll(':checked'),x=>Number(x.value))
+ const include=[],exclude=[]
+ for(const box of el(id+'List').querySelectorAll('[data-group]')){
+  if(box.checked!==access.includes(Number(box.dataset.group)))(box.checked?include:exclude).push(box.value)
+ }
+ return {access,include,exclude}
+}
+function totalAccess(u){
+ return channels.filter(([id,,,g])=>!u.exclude.includes(id)&&(u.include.includes(id)||u.access.includes(g))).length
+}
 function drawAccounts(data){
  const stamp=JSON.stringify(data)
  if(stamp===lastAudience)return
  lastAudience=stamp
- options('guests',data.public)
+ options('guests',data.public,data.include,data.exclude)
  el('people').replaceChildren()
  if(!data.users.length)el('people').textContent='暂无观看账号'
- for(const u of data.users)card('people',u.name+(u.disabled?' · 已停用':''),u.access.map(i=>groups[i]).join('、')||'仅公开频道',{
-  编辑:()=>{el('person').scrollIntoView({block:'center'});editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access);el('pwd').value=''},
+ for(const u of data.users)card('people',u.name+(u.disabled?' · 已停用':''),'账号授权 '+totalAccess(u)+' 台 · 同时可看公开频道',{
+  编辑:()=>{el('person').scrollIntoView({block:'center'});editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access,u.include,u.exclude);el('pwd').value=''},
   [u.disabled?'启用':'停用']:()=>update({...u,action:'account',disabled:!u.disabled}),
   删除:()=>confirm('删除 '+u.name+' 的观看账号？')&&update({...u,action:'account',remove:true})
  })
 }
-el('savePublic').onclick=()=>confirm('修改公开频道？取消公开的分组需要登录并获得授权才能播放。')&&update({action:'public',access:selectedGroups('guests')})
+el('useSuggested').onclick=()=>options('guests',[],JSON.parse(lastAudience).suggested)
+el('savePublic').onclick=()=>{
+ const rules=selection('guests')
+ if(confirm('将公开 '+totalAccess(rules)+' 个频道。其余频道需要账号授权，确认保存？'))update({action:'public',...rules})
+}
 function clearAccount(){editingDisabled=false;el('person').reset();el('uname').readOnly=false;options('rights',[])}
 clearAccount()
 el('newPerson').onclick=clearAccount
@@ -420,6 +451,6 @@ el('person').onsubmit=async e=>{
   message('账号已存在，请点击该账号的编辑按钮。')
   return
  }
- const ok=await update({action:'account',name:el('uname').value,password:el('pwd').value,access:selectedGroups('rights'),disabled:editingDisabled})
+ const ok=await update({action:'account',name:el('uname').value,password:el('pwd').value,...selection('rights'),disabled:editingDisabled})
  if(ok)clearAccount()
 }

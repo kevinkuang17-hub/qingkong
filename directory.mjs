@@ -95,7 +95,17 @@ export const extra=[
  ['jingmen', '荆门新闻综合', 6, '', '荆门电视'],
  ['qingchuan', '青川综合', 6, '', 'QCTV'],
  ['xtnews', '邢台综合', 6, '', 'XTTV'],
- ['yanews', '雅安新闻综合', 6, '', 'YATV']
+ ['yanews', '雅安新闻综合', 6, '', 'YATV'],
+ ['qingtian', '青田电视台', 6, '', 'QTTV'],
+ ['jinyun', '缙云新闻综合', 6, '', 'JYTV'],
+ ['xslife', '萧山生活', 6, '', '萧山电视'],
+ ['szculture', '苏州文化生活', 6, '', '苏州电视'],
+ ['szlife', '苏州生活资讯', 6, '', '苏州电视'],
+ ['szecon', '苏州社会经济', 6, '', '苏州电视'],
+ ['hdkj', '邯郸科技教育', 6, '', '邯郸电视'],
+ ['changli', '昌黎综合', 6, '', 'CLTV'],
+ ['pingquan', '平泉综合', 6, '', 'PQTV'],
+ ['xtlife', '邢台生活', 6, '', 'XTTV']
 ]
 for(const [id,title,group,tag,brand=id.toUpperCase()] of extra)channels.push([id,brand,title,group,tag])
 export const ids=channels.map(c=>c[0])

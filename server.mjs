@@ -1,4 +1,4 @@
-import {viewer,login} from './accounts.mjs'
+import {viewer,login,pair} from './accounts.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
@@ -58,6 +58,12 @@ http.createServer(async(q,r)=>{
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
  if(path==='/api/manage')return admin(q,r,report,()=>{const data=status();for(const c of data.channels)c.reserve=reserve(c.id);return data})
+ if(path==='/api/pair')return pair(q,r,base)
+ if(path==='/pair'||path==='/pair.js'){
+  r.setHeader('Referrer-Policy','no-referrer')
+  r.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+  return file(r,path==='/pair'?'public/pair.html':'public/pair.js')
+ }
  if(path==='/api/session')return login(q,r)
  const user=viewer(q)
  const accessible=id=>user.allow(id)&&active(id)
