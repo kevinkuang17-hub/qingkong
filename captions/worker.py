@@ -9,7 +9,9 @@ import sentencepiece
 from faster_whisper import WhisperModel
 
 root = os.getenv("MODELS", "/models") + "/"
-whisper = WhisperModel(root + "whisper", device="cpu", compute_type="int8", cpu_threads=2)
+whisper_dir = root + "whisper-multi" if os.path.isfile(root + "whisper-multi/model.bin") else root + "whisper"
+whisper = WhisperModel(whisper_dir, device="cpu", compute_type="int8", cpu_threads=2)
+multilingual = bool(getattr(whisper.model, "is_multilingual", False))
 pair = root + "translate-en_zh-1_9/"
 tokenizer = sentencepiece.SentencePieceProcessor(model_file=pair + "sentencepiece.model")
 translator = ctranslate2.Translator(pair + "model", device="cpu", compute_type="int8", intra_threads=2)
@@ -103,8 +105,13 @@ def speech(raw):
                 break
     if not audio or pts is None:
         return {}
-    segments, _ = whisper.transcribe(np.concatenate(audio), language="en", beam_size=1,
-        condition_on_previous_text=False, temperature=0, word_timestamps=False, no_repeat_ngram_size=5, max_new_tokens=100)
+    opts = dict(beam_size=1, condition_on_previous_text=False, temperature=0, word_timestamps=False, no_repeat_ngram_size=5, max_new_tokens=100)
+    if multilingual:
+        segments, info = whisper.transcribe(np.concatenate(audio), task="translate", **opts)
+        if getattr(info, "language", None) == "zh" and getattr(info, "language_probability", 0) >= 0.6:
+            return {"pts": pts % (1 << 33), "cues": [], "lang": "zh"}
+    else:
+        segments, info = whisper.transcribe(np.concatenate(audio), language="en", **opts)
     cues = []
     for segment in segments:
         if not segment.text.strip() or segment.no_speech_prob > 0.65:
@@ -112,7 +119,7 @@ def speech(raw):
         zh = chinese(segment.text)
         if zh:
             cues.append([segment.start, segment.end, zh])
-    return {"pts": pts % (1 << 33), "cues": cues}
+    return {"pts": pts % (1 << 33), "cues": cues, "lang": getattr(info, "language", "en")}
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):

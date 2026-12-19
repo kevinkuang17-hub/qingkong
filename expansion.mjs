@@ -5,18 +5,27 @@ import {norm,identify} from './sources.mjs'
 import {external} from './network.mjs'
 
 export const additions=[]
-const path='private/discovered.json',limit=Math.max(8,Math.min(128,Number(process.env.TV_EXPAND_LIMIT)||64))
+const path='private/discovered.json',limit=Math.max(8,Math.min(160,Number(process.env.TV_EXPAND_LIMIT)||96))
 const byName=new Map()
 const districts=/^(广东|广州|深圳|东莞|珠海|佛山|中山|汕头|江门|惠州|潮州|汕尾|湛江|阳江|茂名|揭阳|肇庆|清远|韶关|梅州|河源|云浮)/
+const sportsOrOverseas=/\b(?:sports?|espn|bein|nba|nfl|mlb|ufc|f1|golf|tennis|eurosport|dazn|news|cnn|bbc|cna|al\s*jazeera|france\s*24|bloomberg|cnbc|sky|fox|abc|nbc|cbs|nhk|kbs|sbs|mbc|arirang|tv5|dw|trt|euronews|cgtn|star\s*sports|now\s*sports|astro|tvb|viutv|hoy|rthk|tdm|phoenix)\b/i
 function station(title){
  if(['新闻综合','生活资讯','公共频道','电视新闻'].includes(title))return
- if(!/^[\u4e00-\u9fff]{3,14}$/.test(title)||identify(title)||identify(title+'频道'))return
- if(!/^(?:[\u4e00-\u9fff]{2,7})(?:电视台|卫视|新闻综合|经济生活|新闻资讯|文化生活|社会经济|科技教育|公共新闻|都市生活|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|国际|一套|二套|三套)$/.test(title))return
- const group=title.startsWith('香港')?1:title.startsWith('澳门')?2:districts.test(title)?3:title.endsWith('卫视')?4:6
- const id='auto'+createHash('sha256').update(title).digest('hex').slice(0,16)
- const city=title.match(/^([\u4e00-\u9fff]{2,4}?)(?:电视台|卫视|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|科技|国际|一套|二套|三套)/)?.[1]
- const brand=city?(title.endsWith('卫视')?city:city+'电视'):'地方台'
- return [id,brand,title,group]
+ if(identify(title)||identify(title+'频道'))return
+ if(/^[\u4e00-\u9fff]{3,14}$/.test(title)){
+  if(!/^(?:[\u4e00-\u9fff]{2,7})(?:电视台|卫视|新闻综合|经济生活|新闻资讯|文化生活|社会经济|科技教育|公共新闻|都市生活|体育赛事|五星体育|劲爆体育|体育|休闲|赛事|足球|篮球|高尔夫|网球|电竞|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|国际|一套|二套|三套)$/.test(title))return
+  const group=title.startsWith('香港')?1:title.startsWith('澳门')?2:districts.test(title)?3:title.endsWith('卫视')?4:6
+  const id='auto'+createHash('sha256').update(title).digest('hex').slice(0,16)
+  const city=title.match(/^([\u4e00-\u9fff]{2,4}?)(?:电视台|卫视|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|科技|国际|一套|二套|三套|休闲|赛事|足球|篮球|高尔夫|网球|电竞)/)?.[1]
+  const brand=city?(title.endsWith('卫视')?city:title.includes('体育')?city+'体育':city+'电视'):'地方台'
+  return [id,brand,title,group]
+ }
+ if(/^[A-Za-z0-9][A-Za-z0-9 &+.'-]{2,29}$/.test(title)&&sportsOrOverseas.test(title)&&!/test|demo|radio|audio|music|shop|adult|xxx/i.test(title)){
+  const cleanTitle=title.trim().replace(/\s+/g,' ')
+  const id='auto'+createHash('sha256').update(cleanTitle.toLowerCase()).digest('hex').slice(0,16)
+  const brand=cleanTitle.split(/\s+/)[0].slice(0,12).toUpperCase()
+  return [id,brand,cleanTitle,5]
+ }
 }
 export function scanStations(text){
  const rows=[]
@@ -26,11 +35,12 @@ export function scanStations(text){
   if(line.startsWith('#EXTINF:')){
    name=null
    if(/geo.blocked|not 24\/7|offline|not available|轮播|测试|购物|付费|成人/i.test(line))continue
-   const label=line.slice(line.lastIndexOf(',')+1)
+   const label=line.slice(line.lastIndexOf(',')+1).trim()
    const key=norm(label).replace(/频道$/,'')
+   const rawLatin=label.replace(/\s*[\[(（【][^\]\)）】]*[\])）】]\s*/g,' ').replace(/\s+(?:hd|fhd|sd|uhd|4k|1080p|720p|540p|480p|backup|alt)$/i,'').trim()
    const tags=[...line.matchAll(/tvg-(?:id|name)="([^"]+)"/gi)].map(x=>x[1])
    if(tags.some(t=>identify(t)||/[\u4e00-\u9fff]/.test(t)&&norm(t).replace(/频道$/,'')!==key))continue
-   name=station(key)
+   name=station(key)||(!/[\u4e00-\u9fff]/.test(rawLatin)?station(rawLatin):undefined)
    continue
   }
   if(!line)continue
@@ -91,7 +101,7 @@ export function stageStations(rows,matched,verified,now=Date.now(),failed=()=>fa
   const priority=(workingHosts.has(new URL(row.url).hostname)?0:10)+(row.directories.length>1?0:5)
   ranks.set(row.id,Math.min(ranks.get(row.id)??Infinity,priority))
  }
- const rank=c=>ranks.get(c[0])+[3,1,2,4,6].indexOf(c[3])
+ const rank=c=>ranks.get(c[0])+[3,1,2,4,5,6].indexOf(c[3])
  for(const c of waiting.sort((a,b)=>(lastTried.get(a[0])||0)-(lastTried.get(b[0])||0)||rank(a)-rank(b))){
   if(trying.size>=4||trying.size+additions.length>=limit)break
   trying.set(c[0],now);lastTried.set(c[0],now)

@@ -3,9 +3,10 @@ import {variants,corresponding,ladder,master,rendition,release} from './quality.
 import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
 import {stationPlaylist,request,checkTarget,readText} from './network.mjs'
-import {channels} from './directory.mjs'
+import {channels,groupOf} from './directory.mjs'
 
-const english=new Set(channels.filter(c=>c[3]===5).map(c=>c[0]))
+const translateAll=process.env.TV_AUTO_CAPTIONS_ALL==='1'
+const supportsCaptions=id=>translateAll||groupOf.get(id)===5
 const sessions=new Map(),parts=new Map(),cool=new Map()
 const MAX_WINDOWS=Math.max(2,Math.min(24,Number(process.env.TV_MAX_WINDOWS)||8))
 const MB=1024*1024
@@ -49,7 +50,7 @@ export function vtt(data,duration){
 }
 const translationState=new Map()
 export function captionStatus(id){
- if(!english.has(id))return
+ if(!supportsCaptions(id))return
  if(!fs.existsSync('private/captions.enabled'))return 'off'
  const state=translationState.get(id)
  return state&&Date.now()-state.at<45000?state.value:'waiting'
@@ -611,7 +612,7 @@ export async function relay(id,mode,active,pools,height=0){
  const pool=pools.get(id)
  let win=sessions.get(id)
  if(win&&win.rows.some(row=>!allowed(pool,row.origin))){discard(win);win=null}
- const translate=english.has(id)&&fs.existsSync('private/captions.enabled')
+ const translate=supportsCaptions(id)&&fs.existsSync('private/captions.enabled')
  if(win&&win.translate!==translate&&mode==='live'&&!win.loading){discard(win);win=null}
  if(!win){
   if(!pool||!active||!pool.ready.length||sessions.size>=MAX_WINDOWS||cool.get(id)>Date.now())return

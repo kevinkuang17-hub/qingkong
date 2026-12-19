@@ -111,7 +111,8 @@ function watch(c,label){
 let captionsWanted=true
 try{captionsWanted=localStorage.getItem('zh-captions')!=='off'}catch{}
 function captionControls(video,channel,player){
- if(channel?.[3]!==5)return
+ const hasCaptions=channel&&(channel[3]===5||health[channel[0]]?.captions&&health[channel[0]]?.captions!=='off')
+ if(!hasCaptions)return
  const button=$('#caption')
  button.hidden=false
  const match=t=>/^zh/i.test(t.lang||t.language||'')||/简体中文/.test(t.name||t.label||'')
@@ -123,7 +124,7 @@ function captionControls(video,channel,player){
   const status=health[channel[0]]?.captions
   button.disabled=index<0
   button.textContent=index<0?(status==='off'?'字幕未启用':'此线路暂无字幕'):!enabled?'中文 · 关':status==='error'?'翻译服务异常':status==='busy'?'翻译排队中':status==='ocrError'?'仅语音字幕':'中文 · 开'
-  button.title=channel[0]==='dwenglish'?'英语语音及底部新闻条自动翻译':'英语语音自动翻译'
+  button.title=channel[0]==='dwenglish'?'英语语音及底部新闻条自动翻译':'外语语音自动识别并翻译为中文字幕'
   button.setAttribute('aria-pressed',String(enabled))
   if(index<0)return
   if(player){
