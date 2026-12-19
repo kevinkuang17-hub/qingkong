@@ -119,7 +119,8 @@ function captionControls(video,channel,player){
  function sync(){
   if(video!==$('video'))return
   const tracks=player?player.subtitleTracks:Array.from(video.textTracks)
-  const index=tracks.findIndex(match)
+  let index=tracks.findIndex(match)
+  if(index<0&&tracks.length&&health[channel[0]]?.captions!=='off')index=0
   const enabled=index>=0&&captionsWanted
   const status=health[channel[0]]?.captions
   button.disabled=index<0

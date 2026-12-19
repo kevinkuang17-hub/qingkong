@@ -190,6 +190,20 @@ const web=http.createServer(async(q,r)=>{
  if(!up.ok){await up.body?.cancel();return r.writeHead(up.status).end()}
  const type=up.headers.get('content-type')||''
  const base=new URL(up.url||url)
+ if((/text\/vtt/i.test(type)||base.pathname.endsWith('.vtt')||url.pathname.endsWith('.vtt'))&&fs.existsSync('private/captions.enabled')){
+  const vttBody=await readText(up,524288)
+  let out=vttBody
+  if(vttBody.trimStart().startsWith('WEBVTT')){
+   try{
+    const tr=await fetch((process.env.TV_CAPTION_URL||'http://captions:8765/translate').replace(/\/translate$/,'/translate-vtt'),{
+     method:'POST',body:vttBody,redirect:'error',signal:AbortSignal.timeout(2500)
+    })
+    if(tr.ok)out=await tr.text()
+   }catch{}
+  }
+  r.setHeader('content-type','text/vtt; charset=utf-8')
+  return r.end(out)
+ }
  if(match||up.edge===base.href||base.pathname.endsWith('.m3u8')||url.pathname.endsWith('.m3u8')||/mpegurl/i.test(type)){
  const body=(await readText(up)).trim()
  if(!body.startsWith('#EXTM3U'))throw Error()

@@ -16,11 +16,52 @@ pair = root + "translate-en_zh-1_9/"
 tokenizer = sentencepiece.SentencePieceProcessor(model_file=pair + "sentencepiece.model")
 translator = ctranslate2.Translator(pair + "model", device="cpu", compute_type="int8", intra_threads=2)
 slots = threading.BoundedSemaphore(1)
+vtt_slots = threading.BoundedSemaphore(2)
 
 def chinese(text):
     tokens = tokenizer.encode(text.strip(), out_type=str)
     words = translator.translate_batch([tokens], beam_size=2, max_decoding_length=125)[0].hypotheses[0]
     return "".join(words).replace("▁", " ").strip()
+
+
+def translate_vtt(text):
+    out = []
+    cue = []
+    in_skip = False
+    def flush():
+        if not cue:
+            return
+        joined = " ".join(cue).strip()
+        cue.clear()
+        if re.search(r"[\u4e00-\u9fff]", joined) or not re.search(r"[A-Za-z]{2,}", joined):
+            out.append(joined)
+            return
+        try:
+            zh = chinese(joined)
+            out.append(zh or joined)
+        except Exception:
+            out.append(joined)
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            flush()
+            in_skip = False
+            out.append("")
+            continue
+        if line.startswith(("WEBVTT", "X-TIMESTAMP-MAP", "Region:", "STYLE", "NOTE")):
+            flush()
+            in_skip = line.startswith(("STYLE", "NOTE"))
+            out.append(raw)
+            continue
+        if in_skip or "-->" in line or line.isdigit():
+            flush()
+            out.append(raw)
+            continue
+        clean = re.sub(r"<[^>]+>", "", line).strip()
+        if clean:
+            cue.append(clean)
+    flush()
+    return "\n".join(out) + "\n"
 
 
 def read_strip(frame):
@@ -128,6 +169,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length", "0"))
+        if self.path == "/translate-vtt" and 0 < size <= 512 * 1024:
+            if not vtt_slots.acquire(timeout=1.5):
+                return self.send_error(503)
+            try:
+                self.connection.settimeout(5)
+                translated = translate_vtt(self.rfile.read(size).decode("utf8", "ignore")).encode("utf8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/vtt; charset=utf-8")
+                self.send_header("Content-Length", str(len(translated)))
+                self.end_headers()
+                self.wfile.write(translated)
+            except Exception:
+                self.send_error(422)
+            finally:
+                vtt_slots.release()
+            return
         if self.path != "/translate" or not 0 < size <= 10 * 1024 * 1024:
             return self.send_error(400)
         if not slots.acquire(False):
