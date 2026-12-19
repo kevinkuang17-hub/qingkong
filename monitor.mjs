@@ -60,9 +60,10 @@ export const poolsById=new Map()
 export const config=Object.create(null)
 const valid=s=>s&&Date.parse(s.until)>Date.now()
 const details={},subCache=new Map(),checks=new Map(),urgent=new Set()
-let ownOrigin,sync='off',syncedAt=0,localError=false,busy=false
+let ownOrigin,sync='off',syncedAt=0,localError=false,busy=false,startedAt=Date.now()
 export function status(){
- return {additions,auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
+ const warming=!stats.checked||Date.now()-startedAt<45000
+ return {warming,additions,auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
   const row=details[id]||{state:'empty'}
   const state=config[id]&&!valid(config[id])?'expired':config[id]&&!published(id)?'checking':row.state
   const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.multicastOnly.includes(id)?'仅发现组播，需转为 HLS':stats.directories<stats.total?'目录不完整，等待重试':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
@@ -805,6 +806,7 @@ export async function poll(){
  finally{busy=false}
 }
 export function startMonitor(origin,publicChannel=()=>false){
+ startedAt=Date.now()
  isPublic=publicChannel
  ownOrigin=origin
  restoreStations()

@@ -56,6 +56,10 @@ video::cue{font-family:system-ui,sans-serif;color:white;background:rgba(4,12,24,
 .pair-link{text-align:center;padding:10px;border:1px solid #496951;border-radius:12px;color:var(--lime);background:#1b302c}
 .hide-off{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#becada;cursor:pointer;white-space:nowrap;user-select:none}
 .hide-off input{width:15px;height:15px;margin:0;padding:0;accent-color:var(--lime);cursor:pointer}
+.loading-mask{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;background:rgba(4,8,15,.55);color:#f2f7ff;font-size:14px;pointer-events:none;z-index:2;backdrop-filter:blur(2px)}
+.loading-mask[hidden]{display:none}
+.spin{width:18px;height:18px;border:2.5px solid rgba(175,242,107,.28);border-top-color:var(--lime);border-radius:50%;animation:qkspin .8s linear infinite;flex:none}
+@keyframes qkspin{to{transform:rotate(360deg)}}
 </style>
 <header><div class="brand"><img src="/logo.svg" width="36" height="36" alt="">晴空电视</div><input aria-label="搜索频道" placeholder="搜索频道、台号或地区" type="search"><a href="/apps">⇩ 下载客户端</a><button id="account">登录</button></header>
 <form id="signin" hidden><strong>观看账号</strong><small>此设备将保持登录。使用公共电视后请退出。</small><a href="/pair" class="pair-link">▦　手机扫码登录</a><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
@@ -87,7 +91,7 @@ function refreshRail(){
 }
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 if(!Array.isArray(fav))fav=[]
-let opening=true,state='loading',health={},playing=null,refreshing=false
+let opening=true,state='loading',health={},playing=null,refreshing=false,serverWarming=false
 const labels={empty:'暂无线路',checking:'线路检测中',expired:'暂停提供',offline:'暂时离线',unstable:'连接不稳'}
 function availability(c){
  const id=c[0],item=health[id]
@@ -204,27 +208,31 @@ const old=$('video'),muted=old?.muted,volume=old?.volume
 stop();playing=id;lastPosition=-1;lastAdvance=Date.now()
 if(!resume){attempts=0;preferredHeight=0}
 const c=channels.find(c=>c[0]===id)
-hero.innerHTML='<div class="player-wrap"><video controls playsinline autoplay '+(!c?'loop muted':'')+'></video></div><div class="controls"><span class="ch-name">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'</span><span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button hidden id="caption" aria-pressed="false">字幕检测中</button><button id="retry">重试</button><button id="close">关闭</button></div>'
-const v=$('video'),m=$('#msg'),s=$('select'),mobile=nativeHLS||matchMedia('(pointer:coarse)').matches,url=(mobile&&c?(attempts%2?'/safe/':nativeHLS?'/mobile/':'/live/'):'/live/')+id+'.m3u8'
-if(resume){v.muted=!!muted;v.volume=volume??1;m.textContent='线路更新，重新连接中'}
+hero.innerHTML='<div class="player-wrap"><video controls playsinline autoplay '+(!c?'loop muted':'')+'></video><div class="loading-mask" id="loadingMask"><i class="spin"></i><span id="loadingText">'+(resume?'正在重新加载…':'正在连接频道…')+'</span></div></div><div class="controls"><span class="ch-name">'+(c?c[1]+' '+c[2]:'高清测试 · 非直播')+'</span><span id="msg"></span><select aria-label="画质"><option value="-1">自动</option></select><button hidden id="caption" aria-pressed="false">字幕检测中</button><button id="retry">重试</button><button id="close">关闭</button></div>'
+const v=$('video'),m=$('#msg'),s=$('select'),mask=$('#loadingMask'),maskText=$('#loadingText'),mobile=nativeHLS||matchMedia('(pointer:coarse)').matches,url=(mobile&&c?(attempts%2?'/safe/':nativeHLS?'/mobile/':'/live/'):'/live/')+id+'.m3u8'
+const setLoading=(on,text)=>{if(mask){mask.hidden=!on;if(text&&maskText)maskText.textContent=text}}
+if(resume){v.muted=!!muted;v.volume=volume??1;m.textContent='正在重新加载…';setLoading(true,'线路恢复中，正在加载…')}
 $('#close').onclick=()=>{poster();render()};$('#retry').onclick=()=>play(id)
 v.onresize=()=>m.textContent=v.videoHeight+'p'
 function reconnect(){
  if(v!==$('video')||playing!==id||reconnectTimer)return
- if(id==='demo'){m.textContent='测试片连接失败';return}
- const delay=Math.min(20,2**Math.min(++attempts,5))
- m.textContent='连接中断，'+delay+' 秒后重连'
+ if(id==='demo'){m.textContent='测试片连接失败';setLoading(false);return}
+ const delay=Math.min(6,Math.max(2,++attempts))
+ const label=serverWarming?'服务升级中，正在加载…':'正在加载，'+delay+' 秒后重试'
+ m.textContent=label
+ setLoading(true,serverWarming?'服务更新中，画面即将自动恢复…':'信号波动，正在重新加载…')
  reconnectTimer=setTimeout(()=>{reconnectTimer=null
   if(v!==$('video')||playing!==id)return
-  if(!v.error&&!v.ended&&v.readyState>=3&&v.currentTime!==lastPosition)return
-  if(!live.includes(id)&&!health[id]?.continuous){m.textContent='等待线路恢复';reconnect();return}
+  if(!v.error&&!v.ended&&v.readyState>=3&&v.currentTime!==lastPosition){setLoading(false);return}
+  if(!live.includes(id)&&!health[id]?.continuous){m.textContent='正在加载，等待信号恢复…';reconnect();return}
   play(id,true)},delay*1000)
 }
 v.onerror=reconnect
 if(c)v.onended=reconnect
-v.onwaiting=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},12000)}
-v.onpause=()=>clearTimeout(watchdog)
+v.onwaiting=()=>{setLoading(true,'正在缓冲加载…');clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},10000)}
+v.onpause=()=>{clearTimeout(watchdog);setLoading(false)}
 v.onplaying=()=>{
+ setLoading(false)
  if(c&&recent[0]!==id){recent=[id,...recent.filter(x=>x!==id)].slice(0,6);try{localStorage.recent=JSON.stringify(recent)}catch{}render()}
  attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(!nativeHLS&&window.Hls&&Hls.isSupported()){
@@ -318,6 +326,7 @@ async function refresh(){
   const response=first?await initialStatus:await fetch('/api/status?compact=1',{cache:'no-store',signal:AbortSignal.timeout?.(8000)})
   const data=await response.json()
   if(!response.ok||!Array.isArray(data.channels))throw Error()
+  serverWarming=!!data.warming
   if(typeof data.viewer==='string'){
    account=data.viewer
    $('#account').textContent=account?account+' · 退出':'登录'
@@ -331,17 +340,17 @@ async function refresh(){
    const player=$('video')
    const item=health[playing]
    if(item?.captions)$('#caption')?.refreshStatus?.()
-   if(!item||['locked','expired','empty'].includes(item.state)){
+   if(item&&['locked','expired'].includes(item.state)){
     poster()
-    $('#notice').textContent=item?.state==='locked'?'观看权限已变更，请重新登录':'频道已停止提供'
+    $('#notice').textContent=item.state==='locked'?'观看权限已变更，请重新登录':'频道授权已到期'
     render()
    }else if(player){
-    // A probe or a new route version is not a playback failure.
+    // Keep playing through upgrades or brief rechecks; only reload when playback stalls or recovers.
     const moved=player.currentTime!==lastPosition
     if(moved||player.paused){lastPosition=player.currentTime;lastAdvance=Date.now()}
-    const stalled=!player.paused&&!moved&&Date.now()-lastAdvance>=15000
-    const recovered=live.includes(playing)&&(!['online','fallback'].includes(before?.state)||item.version!==before?.version)
-    if((live.includes(playing)||item.continuous)&&(stalled||recovered&&(player.error||player.ended||reconnectTimer&&!moved&&player.readyState<3))){
+    const stalled=!player.paused&&!moved&&Date.now()-lastAdvance>=12000
+    const recovered=live.includes(playing)&&(!['online','fallback'].includes(before?.state)||item?.version!==before?.version||!!reconnectTimer)
+    if((live.includes(playing)||item?.continuous)&&(stalled||recovered&&(player.error||player.ended||reconnectTimer||!moved&&player.readyState<3))){
      play(playing,true)
     }
    }

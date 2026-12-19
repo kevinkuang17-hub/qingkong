@@ -157,8 +157,8 @@ public class TV extends Activity {
  }
  void reconnect(int id){
   if(id!=generation||!visible)return;
-  reconnecting=true;int next=++generation;int delay=Math.min(20,1<<Math.min(5,retry++));
-  status.setText(title+"  ·  "+delay+" 秒后重连");
+  reconnecting=true;int next=++generation;int delay=Math.min(6,Math.max(2,++retry));
+  status.setText(title+"  ·  正在加载，"+delay+" 秒后重试");
   ui.postDelayed(()->{if(generation==next)play();},delay*1000L);
  }
  JSONObject api(String path,JSONObject body)throws Exception{
@@ -206,7 +206,11 @@ public class TV extends Activity {
       offline=!available;
       break;
      }
-     if(!keep&&!current.isEmpty()){generation++;player.stopPlayback();current="";}
+     if(!keep&&!current.isEmpty()){
+      // Never kick the viewer out during a server upgrade or temporary empty list.
+      if(rows.length()>0&&!current.startsWith("auto")){generation++;player.stopPlayback();current="";}
+      else if(visible&&!reconnecting){status.setText(title+"  ·  服务更新中，正在加载…");reconnect(generation);}
+     }
      render();
      if(current.isEmpty())status.setText(shown.isEmpty()?"暂无可播频道，请登录或刷新":"选择频道开始观看");
     });

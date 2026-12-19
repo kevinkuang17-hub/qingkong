@@ -11,7 +11,7 @@ import {feedPath} from './feeds.mjs'
 import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
-import {published,config,status,startMonitor,retryOffline,report,fail,poolsById} from "./monitor.mjs"
+import {published,config,status,startMonitor,retryOffline,report,fail,poolsById,saveOrder} from "./monitor.mjs"
 import {releases,webRelease} from './releases.mjs'
 import {appleProject,signedProfile,webClip} from './ios.mjs'
 const base=baseURL()
@@ -63,7 +63,7 @@ function active(id){
 function playlist(id){
  return new URL(id==='demo'?demo:config[id].url)
 }
-http.createServer(async(q,r)=>{
+const web=http.createServer(async(q,r)=>{
  r.setHeader('X-Content-Type-Options','nosniff')
  r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
@@ -149,7 +149,7 @@ http.createServer(async(q,r)=>{
   const {androidBuild,iosBuild}=releases()
   return r.end(JSON.stringify({androidBuild,iosBuild,viewer:user.name,total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('X-Qingkong-Build',webBuild);r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{viewer:user.name,channels:snapshot.channels,additions:snapshot.additions}:snapshot))}
+ if(path==='/api/status'){r.setHeader('X-Qingkong-Build',webBuild);r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{warming:snapshot.warming,viewer:user.name,channels:snapshot.channels,additions:snapshot.additions}:snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(accessible)))
@@ -209,3 +209,10 @@ http.createServer(async(q,r)=>{
  await pipeline(Readable.fromWeb(up.body),r)
  }catch(e){if(!r.destroyed&&e.name!=='AbortError'){if(source?.entry)source.entry.expires=0;fail(id,source)};if(!r.headersSent)r.writeHead(502);r.end()}
 }).listen(process.env.PORT||3000,'0.0.0.0')
+function gracefulExit(){
+ try{saveOrder()}catch{}
+ web.close(()=>process.exit(0))
+ setTimeout(()=>process.exit(0),3000).unref()
+}
+process.on('SIGTERM',gracefulExit)
+process.on('SIGINT',gracefulExit)
