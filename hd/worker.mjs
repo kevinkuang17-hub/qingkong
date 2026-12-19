@@ -34,13 +34,13 @@ http.createServer(async(q,r)=>{
   if(q.url==='/probe')return r.end(JSON.stringify(video))
   const h=Number(q.url.slice(1))
   const hevc=video.codec_name==='hevc'
-  const audioOnly=!hevc&&video.audio==='mp2'&&h===video.height
-  if(h>video.height||!hevc&&!audioOnly&&h===video.height)throw Error()
+  const audioOnly=!hevc&&video.audio&&video.audio!=='aac'&&h===video.height&&h!==360
+  if(h!==360&&(h>video.height||!hevc&&!audioOnly&&h===video.height))throw Error()
   const k=({360:650,540:1300,720:2300,1080:4500})[h]
   const out=await run('ffmpeg',[...input,'-threads','1','-copyts','-i','pipe:0','-map','0:v:0','-map','0:a:0?',
-   ...(audioOnly?['-c:v','copy']:['-vf','scale=-2:'+h+':flags=fast_bilinear','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',
-   '-preset',hevc?'ultrafast':'veryfast','-tune','zerolatency','-crf','23','-maxrate',k+'k','-bufsize',2*k+'k']),
-   ...(hevc||video.audio==='mp2'?['-c:a','aac','-b:a','128k','-ac','2']:['-c:a','copy']),'-mpegts_copyts','1','-avoid_negative_ts','disabled','-f','mpegts','pipe:1'],data)
+   ...(audioOnly?['-c:v','copy']:['-vf','scale=-2:'+Math.min(h,video.height)+':flags=fast_bilinear','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',
+   '-preset',hevc||h===360?'ultrafast':'veryfast','-tune','zerolatency','-crf','23','-maxrate',k+'k','-bufsize',2*k+'k']),
+   ...(hevc||video.audio!=='aac'||h===360?['-c:a','aac','-b:a','128k','-ac','2']:['-c:a','copy']),'-mpegts_copyts','1','-avoid_negative_ts','disabled','-f','mpegts','pipe:1'],data)
   if(out.length<564)throw Error()
   r.end(out)
  }catch{r.writeHead(422).end()}finally{busy--}

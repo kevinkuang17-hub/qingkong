@@ -415,7 +415,7 @@ export class Window {
    let batch
    if(backup){
     // Hedge a slow request, but give the active feed preference.
-    const other=Promise.race([wait(this.rows.length<3||this.pace?.stressed?500:1100),first.catch(()=>null)]).then(async completed=>{
+    const other=Promise.race([wait(!this.rows.length?450:this.rows.length<3||this.pace?.stressed?500:1100),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
      // A stalled standby must not consume the entire playback reserve.
      // Stagger requests, give aligned segments priority and stop scheduling
@@ -522,21 +522,41 @@ async function loadNative(row,level,send=request){
  if(!dated&&!synchronized(row.data,data))throw Error('PTS mismatch')
  return data
 }
-export async function bufferPart(path,pools,allow,r){
- const m=path.match(/^\/buffer\/([a-f0-9-]+)(?:\/(\d{2,4}))?\.(ts|vtt)$/)
+export function sendTS(r,data,range){
+ r.setHeader('Content-Type','video/mp2t')
+ r.setHeader('Accept-Ranges','bytes')
+ const m=range?.match(/^bytes=(\d+)-(\d*)$/)
+ if(m){
+  const start=Number(m[1]),end=m[2]?Math.min(data.length-1,Number(m[2])):data.length-1
+  if(start>end)return r.writeHead(416,{'Content-Range':'bytes */'+data.length}).end()
+  r.statusCode=206
+  r.setHeader('Content-Range','bytes '+start+'-'+end+'/'+data.length)
+  data=data.subarray(start,end+1)
+ }
+ r.setHeader('Content-Length',data.length)
+ return r.end(data)
+}
+export async function bufferPart(path,pools,allow,r,range){
+ const m=path.match(/^\/buffer\/([a-f0-9-]+)(?:\/(\d{2,4}|avc))?\.(ts|vtt)$/)
  const part=m&&parts.get(m[1])
  if(!part||!allow(part.id)||!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
  if(m[3]==='ts'){
+  if(m[2]==='avc'){
+   if(!fs.existsSync('private/hd.enabled'))return r.writeHead(503).end()
+   const bytes=await rendition(part,360,loadNative,true)
+   if(!bytes)return r.writeHead(503,{'Retry-After':'1'}).end()
+   if(!allow(part.id)||!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
+   return sendTS(r,bytes,range)
+  }
   const height=Number(m[2]||0)
   if(height&&!sessions.get(part.id)?.levels?.some(x=>x.height===height)){
-   r.setHeader('Content-Type','video/mp2t');return r.end(part.data)
+   return sendTS(r,part.data,range)
   }
   const level=sessions.get(part.id)?.levels?.find(x=>x.height===height)
   const data=level?.direct&&level.origin===part.origin?part.data:await rendition(part,height,loadNative,level?.compat)
   if(!data)return r.writeHead(503,{'Retry-After':'1'}).end()
   if(!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
-  r.setHeader('Content-Type','video/mp2t')
-  return r.end(data)
+  return sendTS(r,data,range)
  }
  if(!part.sub)return r.writeHead(404).end()
  const text=await Promise.race([part.sub,wait(8500).then(()=>'WEBVTT\n\n')])
@@ -581,11 +601,19 @@ export async function relay(id,mode,active,pools,height=0){
  }
  if(!win.rows.length||win.rows.some(row=>!allowed(pools.get(id),row.origin)))return
  if(mode==='sub'&&!win.translate)return
- if(mode==='live'||mode==='quality'||mode==='select'){
+ if(mode==='safe'&&fs.existsSync('private/hd.enabled'))return win.manifest(false,'avc')
+ if(mode==='safe')mode='live'
+ if(mode==='mobile'||mode==='live'||mode==='quality'||mode==='select'){
   if(!win.levels||Date.now()-win.probed>30000){
    win.probing??=ladder(win.rows.at(-1)).finally(()=>{win.probing=null})
    win.levels=await win.probing
    win.probed=Date.now()
+  }
+  if(mode==='mobile'){
+   // Avoid a master round trip and on-demand encoding for a compatible feed.
+   if(win.translate)return master(id,win.levels,true)
+   if(win.levels[0]?.compat)return win.manifest(false,win.levels.find(x=>x.audioOnly)?.height||'avc')
+   return win.manifest()
   }
   if(mode==='select'){
    const selected=win.levels.filter(l=>l.height===height)

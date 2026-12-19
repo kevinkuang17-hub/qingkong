@@ -40,7 +40,9 @@ public class TV extends Activity {
   root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
   setContentView(root);
   LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
-  bar.addView(label("▶  晴空电视",21,white),new LinearLayout.LayoutParams(0,-2,1));
+  ImageView logo=new ImageView(this);logo.setImageResource(getApplicationInfo().icon);
+  LinearLayout.LayoutParams logoSize=new LinearLayout.LayoutParams(dp(34),dp(34));logoSize.leftMargin=dp(12);bar.addView(logo,logoSize);
+  bar.addView(label("晴空电视",20,white),new LinearLayout.LayoutParams(0,-2,1));
   Button refresh=button("刷新");refresh.setOnClickListener(v->fetch());bar.addView(refresh);
   account=button("登录");account.setOnClickListener(v->auth());bar.addView(account);root.addView(bar);
   FrameLayout frame=new FrameLayout(this);frame.setBackgroundColor(0xff060b12);
@@ -56,13 +58,13 @@ public class TV extends Activity {
    for(int i=0;i<levels.length();i++)titles[i+1]=levels.optInt(i)+"p";
    new AlertDialog.Builder(this).setTitle("画质").setItems(titles,(dialog,pos)->{
     int value=pos==0?0:levels.optInt(pos-1);
-    if(preferred!=value){preferred=value;play();}
+    if(preferred!=value){preferred=value;retry=0;play();}
    }).show();
   });
   EditText search=new EditText(this);search.setHint("搜索频道或地区");search.setSingleLine();search.setTextSize(15);root.addView(search);
   list=new ListView(this);list.setDividerHeight(dp(3));root.addView(list,new LinearLayout.LayoutParams(-1,0,0.60f));
   search.addTextChangedListener(new TextWatcher(){
-   public void onTextChanged(CharSequence s,int a,int b,int c){filter=s.toString().trim().toLowerCase(Locale.ROOT);render();}
+   public void onTextChanged(CharSequence s,int a,int b,int c){filter=s.toString().trim().toLowerCase(Locale.ROOT);render();list.setSelection(0);}
    public void afterTextChanged(Editable e){}public void beforeTextChanged(CharSequence s,int a,int b,int c){}
   });
   list.setOnItemClickListener((p,v,i,l)->{JSONObject x=shown.get(i);preferred=0;current=x.optString("id");title=x.optString("name");retry=0;play();});
@@ -73,6 +75,7 @@ public class TV extends Activity {
    JSONObject x=channels.optJSONObject(i);
    if(x.optBoolean("available")&&(x.optString("id")+x.optString("name")+x.optString("group")).toLowerCase(Locale.ROOT).contains(filter))shown.add(x);
   }
+  if(list.getAdapter()!=null){((BaseAdapter) list.getAdapter()).notifyDataSetChanged();return;}
   list.setAdapter(new BaseAdapter(){
    public int getCount(){return shown.size();}
    public Object getItem(int i){return shown.get(i);}
@@ -100,11 +103,13 @@ public class TV extends Activity {
   player.setOnPreparedListener(m->{if(id==generation){fetch();status.setText(title+"  ·  直播中");ui.postDelayed(()->{if(id==generation)retry=0;},15000);}});
   player.setOnErrorListener((m,a,b)->{reconnect(id);return true;});
   player.setOnCompletionListener(m->reconnect(id));
-  player.setVideoURI(Uri.parse(Site.URL+(preferred==0?"/live/"+current:"/select/"+current+"/"+preferred)+".m3u8"),headers);player.start();
+  String route=retry==0?(preferred==0?"/mobile/"+current:"/select/"+current+"/"+preferred):((retry%2==1?"/safe/":"/live/")+current);
+  player.setVideoURI(Uri.parse(Site.URL+route+".m3u8"),headers);player.start();
+  ui.postDelayed(()->{if(visible&&id==generation&&!player.isPlaying()&&player.getCurrentPosition()==0)reconnect(id);},12000);
  }
  void reconnect(int id){
   if(id!=generation||!visible)return;
-  int next=++generation;int delay=Math.min(20,2<<Math.min(4,retry++));
+  int next=++generation;int delay=Math.min(20,1<<Math.min(5,retry++));
   status.setText(title+"  ·  "+delay+" 秒后重连");
   ui.postDelayed(()->{if(generation==next)play();},delay*1000L);
  }
@@ -134,7 +139,7 @@ public class TV extends Activity {
      busy=false;channels=rows;quality.setVisibility(levels().length()>1?View.VISIBLE:View.GONE);
      boolean keep=false;for(int i=0;i<rows.length();i++)if(rows.optJSONObject(i).optString("id").equals(current))keep=true;
      if(!keep&&!current.isEmpty()){generation++;player.stopPlayback();current="";}
-     int pos=list.getFirstVisiblePosition();render();list.setSelection(pos);
+     render();
      if(current.isEmpty())status.setText(shown.isEmpty()?"暂无可播频道，请登录或刷新":"选择频道开始观看");
     });
    }catch(Exception e){ui.post(()->{busy=false;status.setText("同步失败，稍后自动重试");});}

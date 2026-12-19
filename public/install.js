@@ -16,5 +16,5 @@ fetch('/api/apps',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.j
  if(profile===location.origin){
   get('profile').hidden=embedded
   get('site').textContent='快捷方式指向 '+profile
- }else get('state').textContent+=' 当前域名未启用描述文件，请使用 Safari 分享菜单。'
+ }else get('state').textContent+=' 当前没有可验证的签名文件，请使用 Safari 分享菜单添加到主屏幕。'
 }).catch(()=>get('state').textContent='暂时无法获取发布信息，请刷新或使用 Safari 分享菜单。')

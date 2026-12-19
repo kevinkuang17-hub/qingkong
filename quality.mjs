@@ -43,9 +43,9 @@ export async function ladder(row){
    const response=await fetch(hdURL+'/probe',{method:'POST',body:row.data,signal:AbortSignal.timeout(1500),redirect:'error'})
    if(response.ok){
     const {height,width,codec_name,audio}=await response.json()
-    if((codec_name==='hevc'||audio==='mp2')&&height&&width){
+    if((codec_name==='hevc'||audio&&audio!=='aac')&&height&&width){
      return sizes.filter(h=>h<=height&&h<=1080).reverse().map(h=>({
-      height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h],compat:true
+      height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h],compat:true,audioOnly:codec_name==='h264'&&height===h&&h!==360
      }))
     }
     if(height&&width){

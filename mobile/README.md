@@ -51,7 +51,28 @@ printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/test
 
 使用系统相机重新扫描 /apps 的二维码，点击系统提示打开引导页。微信等内置浏览器请通过菜单选择 Safari 或复制地址。网页不能强制启动 Safari 或替用户批准安装。
 
-在与 TV_DOMAIN 或 TV_PUBLIC_URL 配置相符的 HTTPS 域名下，可使用 Safari 分享菜单添加到主屏幕，或手动下载 /apps/Qingkong.mobileconfig 并在系统设置中确认。该文件未签名，仅包含本站可移除的 Web Clip，无证书、设备管理、VPN 等其他载荷。它打开网页，原生客户端仍需单独签名发布。旧二维码编码的是 IPA 地址，需要用新版页面上的二维码替换。
+没有合适的证书时，安装页只提供 Safari 分享菜单的「添加到主屏幕」。主屏幕入口打开直播网页，原生客户端另需 Apple 签名。旧二维码若仍指向 IPA，请用 /apps 页上的二维码替换。
+
+要发布已签名的 Web Clip，须准备允许 CMS 文档签名且目标设备信任的证书、配套私钥及中间证书链。脚本使用 OpenSSL 的 S/MIME 签名用途检查，拒绝只允许服务器 TLS 的证书。不要导出 Traefik 的私钥或向用户发送自签根证书。签名材料保留在宿主机仓库外，脚本只将签名结果写入 private/mobile/profile.json。
+
+```sh
+cd /opt/qingkong
+./sign-profile.sh /etc/qingkong/sign/leaf.pem /etc/qingkong/sign/key.pem /etc/qingkong/sign/chain.pem
+```
+
+宿主机需要 Bash、OpenSSL、Python 3 及 Node 22+ 或已运行的 app 容器。证书更新、站点或图标变更后重新签名。签名过期或内容不匹配时停止分发。下载后仍需在设备检查签发者及验证状态。
+
+## 手机播放与更新
+
+```sh
+cd /opt/qingkong
+git pull --ff-only origin main
+./enable-hd.sh
+docker compose restart app
+./build-android.sh
+```
+
+使用与旧 APK 相同的签名目录。安卓用户安装新版后生效。原生和 Safari 优先请求 /mobile/频道编号.m3u8，读取已缓冲的媒体清单，解码或连接失败时可改用 /safe/频道编号.m3u8。兼容模式需要 hd 服务，使用 H.264 和 AAC（有音轨时），最高 360p。直接播放的分片保留原画，网页和原生手动画质选择仍可用。未开转码时备用入口沿用原直播线路。
 
 ## 直播可靠性
 
@@ -72,6 +93,6 @@ printf '%s\n' 'https://testflight.apple.com/join/实际邀请码' > private/test
 
 ### 获取预编译的个人签名包
 
-仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50233772019 编译，版本 1.0。该通用包不包含站点域名或 Apple 签名。开发者在 /apps 的安装帮助中选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
+仓库中的 mobile/distribution/Qingkong-unsigned.ipa 由 GitHub Actions 的 macOS 构建任务 50314157587 编译，版本 1.2。该通用包不包含站点域名或 Apple 签名。开发者在 /apps 的安装帮助中选择下载 IPA，在电脑上用自己的签名安装后输入站点域名。iOS 16 及以上可用，未经 Apple 签名不能直接扫码安装。若需更换站点，退出观看账号后使用「站点」按钮。
 
 每次更新 mobile/ios 时会生成新的临时 Actions 构建产物。需要核对产物后再替换仓库中提供下载的版本。不要提交个人签名包、账号信息、描述文件或签名证书。

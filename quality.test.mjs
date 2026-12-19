@@ -154,3 +154,14 @@ test('a buffered AVC 720p origin is advertised first, retaining adaptive alterna
  assert.equal(levels.filter(x=>x.direct).length,1)
  assert.doesNotMatch(list,/private/)
 })
+
+test('mobile MP2 audio repair retains the source AVC resolution',async t=>{
+ const fs=(await import('node:fs')).default
+ const {ladder}=await import('./quality.mjs')
+ const exists=fs.existsSync
+ t.mock.method(fs,'existsSync',p=>p==='private/hd.enabled'||exists(p))
+ t.mock.method(globalThis,'fetch',async()=>Response.json({codec_name:'h264',height:720,width:1280,audio:'mp2'}))
+ const levels=await ladder({data:Buffer.alloc(564,71)})
+ assert.deepEqual(levels.filter(l=>l.audioOnly).map(l=>l.height),[720])
+ assert.ok(levels.every(l=>l.compat))
+})

@@ -26,3 +26,9 @@ test('Apple profile is a removable web shortcut bound to the public HTTPS site',
  assert.ok(xml.includes('<key>IsRemovable</key><true/>'))
  assert.ok(!xml.includes('ios.ipa'))
 })
+
+test('profile publishing fails closed without an active signed bundle',async()=>{
+ const {signedProfile}=await import('./ios.mjs')
+ assert.equal(signedProfile('https://tv.example','not-present.invalid'),null)
+ assert.equal(signedProfile('https://tv.example','mobile/ios/Assets.xcassets/Contents.json'),null)
+})

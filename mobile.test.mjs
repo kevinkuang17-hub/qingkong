@@ -55,3 +55,18 @@ test('viewer cannot stream restricted groups and sessions are revoked',async()=>
   assert.equal(viewer(user).allow('cctv1'),false)
  }finally{process.chdir(cwd);fs.rmSync(tmp,{recursive:true})}
 })
+
+test('mobile TS supports short probes, resume ranges and unsatisfiable offsets',async()=>{
+ const {sendTS}=await import('./relay.mjs')
+ const data=Buffer.from('abcdef')
+ function read(range){
+  const headers={}
+  const res={setHeader:(k,v)=>headers[k]=v,writeHead(code,obj){this.statusCode=code;Object.assign(headers,obj);return this},
+   end(bytes){return [this.statusCode||200,headers['Content-Range'],bytes?.toString()]}}
+  return sendTS(res,data,range)
+ }
+ assert.deepEqual(read('bytes=0-1'),[206,'bytes 0-1/6','ab'])
+ assert.deepEqual(read('bytes=3-'),[206,'bytes 3-5/6','def'])
+ assert.deepEqual(read('bytes=6-9'),[416,'bytes */6',undefined])
+ assert.deepEqual(read(),[200,undefined,'abcdef'])
+})

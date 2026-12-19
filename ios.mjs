@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto"
 import fs from 'node:fs'
 import {crc32} from 'node:zlib'
 
@@ -72,4 +73,18 @@ export function webClip(base){
  <key>FullScreen</key><true/>
  <key>Icon</key><data>${icon}</data>
  </dict></array></dict></plist>`
+}
+
+// Only the host signing job writes this atomic, verified CMS bundle.
+// Never mount signing keys or the ACME store into the playback service.
+export function signedProfile(base,path='private/mobile/profile.json'){
+ try{
+  const xml=webClip(base)
+  if(!xml||fs.statSync(path).size>1048576)return null
+  const {cms,expires,digest}=JSON.parse(fs.readFileSync(path,'utf8'))
+  const bytes=Buffer.from(cms,'base64')
+  if(!(Date.parse(expires)>Date.now())||bytes[0]!==0x30||!bytes.includes(Buffer.from(xml)))return null
+  if(createHash('sha256').update(bytes).digest('hex')!==digest)return null
+  return bytes
+ }catch{return null}
 }

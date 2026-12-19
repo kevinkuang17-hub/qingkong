@@ -13,13 +13,13 @@ import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
 import {config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
 let apkTime,apkHash
-import {appleProject,appleLink,webClip} from './ios.mjs'
+import {appleProject,appleLink,signedProfile} from './ios.mjs'
 const base=baseURL()
-const profile=webClip(base)
+
 let swiftProject
 const ipaPath='mobile/distribution/Qingkong-unsigned.ipa'
 const ipaHash=fs.existsSync(ipaPath)?createHash('sha256').update(fs.readFileSync(ipaPath)).digest('hex'):null
-const types={css:'text/css; charset=utf-8',ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
+const types={png:'image/png',svg:'image/svg+xml',css:'text/css; charset=utf-8',ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
 function file(r,path){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
  r.setHeader('content-type',types[path.split('.').pop()])
@@ -61,12 +61,13 @@ http.createServer(async(q,r)=>{
  if(path==='/api/session')return login(q,r)
  const user=viewer(q)
  const accessible=id=>user.allow(id)&&active(id)
- if(q.method!=='GET')return r.writeHead(405).end()
+ if(q.method!=='GET'&&!(q.method==='HEAD'&&/^\/(?:live|mobile|safe|select|quality|video|buffer|stream)\//.test(path)))return r.writeHead(405).end()
  if(path==='/apps')return file(r,'public/apps.html')
  if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path)
  if(path==='/apps/ios')return file(r,'public/install.html')
  if(path==='/apps/install.js')return file(r,'public/install.js')
  if(path==='/apps/Qingkong.mobileconfig'){
+  const profile=signedProfile(base)
   if(!profile)return r.writeHead(404).end()
   r.setHeader('Content-Type','application/x-apple-aspen-config')
   r.setHeader('Content-Disposition','attachment; filename="Qingkong.mobileconfig"')
@@ -99,7 +100,7 @@ http.createServer(async(q,r)=>{
   const ios=appleLink(candidate)
   swiftProject??=appleProject(base)
   r.setHeader('Content-Type','application/json')
-  return r.end(JSON.stringify({android,ios,profile:profile?base:null,androidSize:stat?.size,ipa:ipaHash,project:!!swiftProject}))
+  return r.end(JSON.stringify({android,ios,profile:signedProfile(base)?base:null,androidSize:stat?.size,ipa:ipaHash,project:!!swiftProject}))
  }
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')
@@ -109,7 +110,7 @@ http.createServer(async(q,r)=>{
  }
  if(path==='/admin.js'||path==='/admin.css')return file(r,'public'+path)
  if(path==='/')return file(r,'public/index.html')
- if(['/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
+ if(['/logo.svg','/touch.png','/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path)
  if(path==='/channels.js'){
   r.setHeader('content-type','text/javascript; charset=utf-8')
   return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))
@@ -122,17 +123,17 @@ http.createServer(async(q,r)=>{
    return r.end(m3u(rows))
   }
   r.setHeader('content-type','application/json; charset=utf-8')
-  return r.end(JSON.stringify({total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
+  return r.end(JSON.stringify({viewer:user.name,total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...c,captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(snapshot))}
+ if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{channels:snapshot.channels}:snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(accessible)))
  }
  let source,id
  try{
- if(path.startsWith('/buffer/'))return await bufferPart(path,poolsById,user.allow,r)
- const match=path.match(/^\/(?:live|video|sub)\/([a-z0-9]+)\.m3u8$/)||path.match(/^\/(?:quality|select)\/([a-z0-9]+)\/(\d{2,4})\.m3u8$/)
+ if(path.startsWith('/buffer/'))return await bufferPart(path,poolsById,user.allow,r,q.headers.range)
+ const match=path.match(/^\/(?:live|mobile|safe|video|sub)\/([a-z0-9]+)\.m3u8$/)||path.match(/^\/(?:quality|select)\/([a-z0-9]+)\/(\d{2,4})\.m3u8$/)
  const item=routes.get(path)
  id=match?.[1]||item?.id
  if(!id||!user.allow(id)||(!active(id)&&!(match&&continuous(id,poolsById))))return r.writeHead(404).end()
@@ -178,8 +179,9 @@ http.createServer(async(q,r)=>{
  r.setHeader('content-type',types.m3u8);return r.end(out)
  }
  r.setHeader('content-type',/^(video|audio)\//i.test(type)?type:'application/octet-stream')
- for(const h of ['content-range','accept-ranges'])if(up.headers.has(h))r.setHeader(h,up.headers.get(h))
+ for(const h of ['content-length','content-range','accept-ranges'])if(up.headers.has(h))r.setHeader(h,up.headers.get(h))
  r.writeHead(up.status)
+ if(q.method==='HEAD'){await up.body.cancel();return r.end()}
  await pipeline(Readable.fromWeb(up.body),r)
  }catch(e){if(!r.destroyed&&e.name!=='AbortError'){if(source?.entry)source.entry.expires=0;fail(id,source)};if(!r.headersSent)r.writeHead(502);r.end()}
 }).listen(process.env.PORT||3000,'0.0.0.0')
