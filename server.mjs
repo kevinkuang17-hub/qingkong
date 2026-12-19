@@ -13,16 +13,25 @@ import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
 import {published,config,status,startMonitor,retryOffline,report,fail,poolsById} from "./monitor.mjs"
 import {releases,webRelease} from './releases.mjs'
-import {appleProject,signedProfile} from './ios.mjs'
+import {appleProject,signedProfile,webClip} from './ios.mjs'
 const base=baseURL()
+function siteOrigin(q){
+ if(base)return base
+ const host=String(q.headers.host||'').trim()
+ if(/^[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?$/i.test(host))return 'https://'+host
+ return ''
+}
 
 let swiftProject
 const ipaPath='mobile/distribution/Qingkong-unsigned.ipa'
 const ipaHash=fs.existsSync(ipaPath)?createHash('sha256').update(fs.readFileSync(ipaPath)).digest('hex'):null
 const types={png:'image/png',svg:'image/svg+xml',css:'text/css; charset=utf-8',ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
-function file(r,path){
+function file(r,path,head=false){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
- r.setHeader('content-type',types[path.split('.').pop()])
+ const stat=fs.statSync(path)
+ r.setHeader('content-type',types[path.split('.').pop()]||'application/octet-stream')
+ r.setHeader('content-length',stat.size)
+ if(head)return r.end()
  fs.createReadStream(path).on('error',()=>r.destroy()).pipe(r)
 }
 const origin=http.createServer((q,r)=>{
@@ -69,7 +78,7 @@ http.createServer(async(q,r)=>{
  if(path==='/api/session')return login(q,r)
  const user=viewer(q,path==='/api/status'||path==='/api/channels'?r:null)
  const accessible=id=>user.allow(id)&&active(id)
- if(q.method!=='GET'&&!(q.method==='HEAD'&&/^\/(?:live|mobile|safe|select|quality|video|buffer|stream)\//.test(path)))return r.writeHead(405).end()
+ if(q.method!=='GET'&&!(q.method==='HEAD'&&/^\/(?:live|mobile|safe|select|quality|video|buffer|stream|apps)\//.test(path)))return r.writeHead(405).end()
  if(path==='/api/version'){
   r.setHeader('Content-Type','application/json')
   return r.end(JSON.stringify({...release,year:new Date().getUTCFullYear()}))
@@ -80,31 +89,39 @@ http.createServer(async(q,r)=>{
  if(path==='/apps/ios')return file(r,'public/install.html')
  if(path==='/apps/install.js')return file(r,'public/install.js')
  if(path==='/apps/Qingkong.mobileconfig'){
-  const profile=signedProfile(base)
-  if(!profile)return r.writeHead(404).end()
-  r.setHeader('Content-Type','application/x-apple-aspen-config')
-  r.setHeader('Content-Disposition','attachment; filename="Qingkong.mobileconfig"')
-  return r.end(profile)
+  const origin=siteOrigin(q)
+  const signed=signedProfile(origin)
+  const xml=!signed&&webClip(origin)
+  const payload=signed||(xml?Buffer.from(xml,'utf8'):null)
+  if(!payload)return r.writeHead(404).end()
+  r.setHeader('Content-Type','application/x-apple-aspen-config; charset=utf-8')
+  r.setHeader('Content-Disposition','inline; filename="Qingkong.mobileconfig"')
+  r.setHeader('Content-Length',payload.length)
+  return q.method==='HEAD'?r.end():r.end(payload)
  }
  if(path==='/apps/ios.ipa'){
   r.setHeader('Content-Disposition','attachment; filename="Qingkong-unsigned.ipa"')
-  return file(r,ipaPath)
+  return file(r,ipaPath,q.method==='HEAD')
  }
  if(path==='/apps/ios.zip'){
-  swiftProject??=appleProject(base)
+  swiftProject??=appleProject(siteOrigin(q))
   if(!swiftProject)return r.writeHead(404).end()
   r.setHeader('Content-Disposition','attachment; filename="Qingkong-iOS.zip"')
   r.setHeader('Content-Type','application/zip')
-  return r.end(swiftProject)
+  r.setHeader('Content-Length',swiftProject.length)
+  return q.method==='HEAD'?r.end():r.end(swiftProject)
  }
  if(path==='/apps/android.apk'){
   r.setHeader('Content-Disposition','attachment; filename="qingkong.apk"')
-  return file(r,'private/mobile/android.apk')
+  return file(r,'private/mobile/android.apk',q.method==='HEAD')
  }
  if(path==='/api/apps'){
-  swiftProject??=appleProject(base)
+  const origin=siteOrigin(q)
+  swiftProject??=appleProject(origin)
+  const signed=!!signedProfile(origin)
+  const hasProfile=signed||!!webClip(origin)
   r.setHeader('Content-Type','application/json')
-  return r.end(JSON.stringify({...releases(),profile:signedProfile(base)?base:null,ipa:ipaHash,project:!!swiftProject}))
+  return r.end(JSON.stringify({...releases(),profile:hasProfile?origin:null,profileSigned:signed,ipa:ipaHash,project:!!swiftProject}))
  }
  if(path==='/admin'||path==='/admin/'){
   r.setHeader('X-Frame-Options','DENY')
