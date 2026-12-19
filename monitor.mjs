@@ -264,7 +264,7 @@ export function probeDelay(result,solo){
 }
 // Bound actual network work, not the number of channels with up-to-date policy.
 const running=new Map(),waiting=[],urgentWait=[],confirming=[]
-let probing=0,scheduled=false
+let probing=0,scheduled=false,isPublic=()=>false,publicProbes=0
 const loads=new Map()
 // Two independent entry timeouts on one host should not tie up all
 // twelve slots. Keep one background recovery probe and allow urgent work.
@@ -289,9 +289,14 @@ const health=hostHealth()
 function dispatch(){
  scheduled=false
  while(probing<12&&(urgentWait.length||confirming.length||waiting.length)){
-  const list=urgentWait.length?urgentWait:confirming.length?confirming:waiting
+  // Give public channels two slots under contention, still within the
+  // global limit. Idle slots remain available to all other channels.
+  const priorityList=publicProbes<2&&[urgentWait,confirming,waiting].find(queue=>queue.some(job=>job.public&&
+   (queue!==waiting||!loads.get(job.host)||!health.slow(job.host))))
+  const list=priorityList||(urgentWait.length?urgentWait:confirming.length?confirming:waiting)
   let index=-1,min=Infinity
   for(let i=0;i<list.length;i++){
+   if(priorityList&&!list[i].public)continue
    const n=loads.get(list[i].host)||0
    if(n&&list===waiting&&health.slow(list[i].host))continue
    if(n<min){min=n;index=i}
@@ -306,11 +311,12 @@ function dispatch(){
 }
 async function limited(id,pool,source,fn,priority=false,waitMs=0){
  const host=new URL(source.url).hostname
+ const guest=isPublic(id)
  const acquired=await new Promise(resolve=>{
   const list=priority==='confirm'?confirming:priority?urgentWait:waiting
   // Never hold the active check cycle behind a long backup queue.
   let timer
-  const job={host,resolve:()=>{clearTimeout(timer);resolve(true)}}
+  const job={host,public:guest,resolve:()=>{if(guest)publicProbes++;clearTimeout(timer);resolve(true)}}
   list.push(job)
   if(waitMs)timer=setTimeout(()=>{
    const pos=list.indexOf(job)
@@ -332,6 +338,7 @@ async function limited(id,pool,source,fn,priority=false,waitMs=0){
   const remaining=loads.get(host)-1
   if(remaining)loads.set(host,remaining)
   else loads.delete(host)
+  if(guest)publicProbes--
   probing--
   dispatch()
  }
@@ -772,7 +779,8 @@ export async function poll(){
  }catch{localError=true}
  finally{busy=false}
 }
-export function startMonitor(origin){
+export function startMonitor(origin,publicChannel=()=>false){
+ isPublic=publicChannel
  ownOrigin=origin
  restoreStations()
  loadOrder()

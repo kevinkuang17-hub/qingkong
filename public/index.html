@@ -4,7 +4,10 @@
 *{box-sizing:border-box}body{background:#090e16;color:#f5f8fe;margin:0;font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}header,main{width:min(1220px,92%);margin:auto}header,.brand,.row,.controls,footer,.tools,.tabs,.action,.quick button,.quick h3,.badge,.section-title{display:flex;align-items:center;gap:12px}header{height:82px;gap:22px}.brand{font-size:22px;font-weight:800;letter-spacing:1px;white-space:nowrap}.brand i{display:grid;place-items:center;background:var(--lime);color:#111d17;width:37px;height:32px;border-radius:10px;font-style:normal;font-size:16px}
 input,button,a,select{font:inherit;color:inherit;border:none;cursor:pointer;text-decoration:none}button,select,input{background:#1b2534;padding:10px 16px;border-radius:10px}input{cursor:text;min-width:0}button:hover:not(:disabled),a:hover{filter:brightness(1.18);color:var(--lime)}button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--lime);outline-offset:-2px}button:disabled{cursor:default}header input{margin-left:auto;width:min(30vw,340px);font-size:14px;padding:12px 18px;border-radius:25px;background:#141e2d;border:1px solid var(--line)}header a{white-space:nowrap;font-size:14px}#account{background:none;color:var(--lime);padding:8px 0}#signin{position:absolute;top:70px;right:4%;width:min(330px,92%);border:1px solid var(--line);border-radius:18px;background:var(--panel);box-shadow:0 20px 64px #0009;padding:18px;z-index:5}#signin>*{display:block;width:100%;margin:8px 0}
 .stage{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(260px,1fr);gap:18px}.hero,.quick{border-radius:22px;overflow:hidden;border:1px solid var(--line);background:var(--panel);min-width:0}.hero{background:#04070b;display:flex;flex-direction:column;justify-content:center}.poster{flex:1;min-height:338px;display:flex;align-items:flex-start;justify-content:flex-end;flex-direction:column;background:linear-gradient(90deg,#07101be6,#0b142857 56%,transparent),linear-gradient(0deg,#050c1aaf,transparent 90%),url(/wall.jpg) center 56%/cover;padding:5.1%}.badge{font-size:13px;letter-spacing:1px;color:#eee}.badge i,article span:before,.quick h3:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lime);box-shadow:0 0 10px #aff26b52}.badge i{margin-right:-5px}h1{font-size:clamp(30px,3.8vw,52px);line-height:1.2;margin:15px 0 10px;letter-spacing:-1px}p{color:#c4cfdf;margin:0 0 26px}button.main,.main:hover:not(:disabled){background:var(--lime);color:#12200c;font-weight:750;padding:13px 24px;border-radius:12px}.main:disabled{background:#263649;color:#ced9e9}.action [data-id]{background:#ffffff1c;padding:12px 18px;border:1px solid #ffffff30;backdrop-filter:blur(8px)}
-.quick{padding:20px;display:flex;flex-direction:column}.quick h3{margin:0 0 13px;font-size:17px;gap:9px}.quick h3 small{margin-left:auto;font-size:12px;font-weight:400}.quick button{display:flex;width:100%;text-align:left;padding:13px 11px;background:none;color:#d7e1ef;border-radius:10px;font-size:14px;gap:10px}.quick b{font:bold italic 15px Arial;color:#f7fbff;min-width:74px;letter-spacing:-.4px}.quick button:after{content:"▷";margin-left:auto;color:#8a9cb5}.quick button:hover,.quick .chosen{background:#223342}.quick .chosen:after{content:"▥";color:var(--lime)}.quick p{margin:auto;font-size:14px}.quick #rail{margin:auto 0}.controls{padding:12px;flex-wrap:wrap;background:#101827}.controls button,.controls select{padding:9px 12px;font-size:14px}.controls select{margin-left:auto;max-width:150px}video{width:100%;max-height:64vh;display:block;background:#000}#msg{color:var(--lime);font-size:13px}
+.quick{padding:20px;display:flex;flex-direction:column}.quick h3{margin:0 0 13px;font-size:17px;gap:9px}.quick h3 small{margin-left:auto;font-size:12px;font-weight:400}.quick button{display:flex;width:100%;text-align:left;padding:13px 11px;background:none;color:#d7e1ef;border-radius:10px;font-size:14px;gap:10px}.quick b{font:bold italic 15px Arial;color:#f7fbff;min-width:74px;letter-spacing:-.4px}.quick button:after{content:"▷";margin-left:auto;color:#8a9cb5}.quick button:hover,.quick .chosen{background:#223342}.quick .chosen:after{content:"▥";color:var(--lime)}.quick p{margin:auto;font-size:14px}.quick #rail{margin:auto 0;max-height:266px;overflow-y:auto}
+#rail button{padding:10px 8px}
+#rail button:disabled,#rail button:disabled b{color:#95a4b8;cursor:default;background:transparent}
+#rail button:disabled:after{content:"待恢复";font-size:11px;white-space:nowrap}.controls{padding:12px;flex-wrap:wrap;background:#101827}.controls button,.controls select{padding:9px 12px;font-size:14px}.controls select{margin-left:auto;max-width:150px}video{width:100%;max-height:64vh;display:block;background:#000}#msg{color:var(--lime);font-size:13px}
 .row,.section-title,footer{justify-content:space-between}.section-title{margin:30px 0 15px}h2{font-size:23px;margin:0}small,footer{color:var(--muted);font-size:13px}.tools{gap:10px}#refresh{color:#becada;background:none;font-size:14px;padding:8px}.tabs{flex-wrap:wrap;margin-bottom:20px;gap:8px}.tabs button{background:#141e2c;color:#bccadc;font-size:14px;padding:9px 18px;border-radius:30px}.tabs .active,.tabs .active:hover{background:var(--lime);color:#101b12;font-weight:750}
 #grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:13px}
 article{position:relative;border-radius:16px;background:var(--panel);border:1px solid var(--line);transition:border-color .18s,transform .18s;overflow:hidden}article:not(.off):hover{border-color:#709960;transform:translateY(-2px)}article.current{background:#182b25;border-color:#87c65c}article .play{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;background:none;padding:18px;gap:4px}article b{font:bold italic 21px Arial;color:var(--c);margin:0 0 7px;white-space:nowrap;letter-spacing:-.6px;max-width:calc(100% - 22px);text-overflow:ellipsis;overflow:hidden}article span{font-size:12px;color:#a8d197;display:flex;align-items:center;gap:6px;margin-top:8px}article span:before{height:6px;width:6px}article.off{background:#101722;color:#a4b0c3}article.off b,article.off span{color:#8999af}article.off span:before{background:#677890;box-shadow:none}.star{position:absolute;top:6px;right:5px;background:none;padding:8px;font-size:20px;color:#9eafc6;line-height:1.2}.star[aria-pressed=true]{color:var(--lime)}footer{margin:32px 0;padding:22px 0;border-top:1px solid var(--line);flex-wrap:wrap}#grid>p{grid-column:1/-1}#test{font-size:13px}#notice{color:#ffc092}#count{font-weight:400;margin-left:12px;letter-spacing:0}
@@ -55,7 +58,7 @@ video::cue{font-family:system-ui,sans-serif;color:white;background:rgba(4,12,24,
 <header><div class="brand"><img src="/logo.svg" width="36" height="36" alt="">晴空电视</div><input aria-label="搜索频道" placeholder="搜索频道、台号或地区" type="search"><a href="/apps">⇩ 下载客户端</a><button id="account">登录</button></header>
 <form id="signin" hidden><strong>观看账号</strong><a href="/pair" class="pair-link">▦　手机扫码登录</a><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
 <main>
-<div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>正在直播</small></h3><div id="rail"></div></aside></div>
+<div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>频道快捷栏</small></h3><div id="rail"></div></aside></div>
 <div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
 <nav class="tabs" aria-label="频道分类"></nav><div id="grid"></div>
 <footer><span id="status" role="status">正在读取频道状态…</span><button id="test">▷ 高清播放测试</button></footer></main>
@@ -71,7 +74,11 @@ function lineup(){
  return [...new Set(picks)].filter(id=>live.includes(id)).map(id=>channels.find(c=>c[0]===id))
 }
 function refreshRail(){
- $('#rail').innerHTML=lineup().slice(0,5).map(c=>'<button data-play="'+c[0]+'" class="'+(playing===c[0]?'chosen':'')+'"><b>'+brand(c)+'</b>'+c[2]+'</button>').join('')||'<p>'+(state==='loading'?'正在同步频道…':'暂无可播放的频道')+'</p>'
+ const rail=$('#rail'),top=rail.scrollTop
+ const permitted=channels.filter(availability)
+ const picks=permitted.length<=6?permitted:[...new Set([...recent,...fav,...permitted.map(c=>c[0])])].map(id=>permitted.find(c=>c[0]===id)).filter(Boolean).slice(0,6)
+ rail.innerHTML=picks.map(c=>'<button data-play="'+c[0]+'" '+(live.includes(c[0])?'':'disabled ')+'class="'+(playing===c[0]?'chosen':'')+'"><b>'+brand(c)+'</b>'+c[2]+'</button>').join('')||'<p>'+(state==='loading'?'正在同步频道…':'暂无已开放频道')+'</p>'
+ rail.scrollTop=top
 }
 try{fav=JSON.parse(localStorage.channels||'[]')}catch{}
 if(!Array.isArray(fav))fav=[]
@@ -171,7 +178,7 @@ function render(){
  }).join('')||'<p>'+(state==='loading'?'正在加载频道…':state==='error'?'请刷新重试':term?'没有找到已开放的相关频道':tab===groups.length-1?'暂无已开放的收藏频道':'此分类暂无已开放频道')+'</p>'
 }
 function play(id,resume=false){
-if(id!=='demo'&&!live.includes(id))return
+if(id!=='demo'&&!live.includes(id)&&!(resume&&playing===id&&health[id]?.continuous))return
 const nativeHLS=!!document.createElement('video').canPlayType('application/vnd.apple.mpegurl')
 if(!nativeHLS&&!window.Hls&&!$('#engine').dataset.failed){
  const engine=$('#engine')
@@ -197,7 +204,7 @@ function reconnect(){
  reconnectTimer=setTimeout(()=>{reconnectTimer=null
   if(v!==$('video')||playing!==id)return
   if(!v.error&&!v.ended&&v.readyState>=3&&v.currentTime!==lastPosition)return
-  if(!live.includes(id)){m.textContent='等待线路恢复';reconnect();return}
+  if(!live.includes(id)&&!health[id]?.continuous){m.textContent='等待线路恢复';reconnect();return}
   play(id,true)},delay*1000)
 }
 v.onerror=reconnect
@@ -317,7 +324,7 @@ async function refresh(){
     if(moved||player.paused){lastPosition=player.currentTime;lastAdvance=Date.now()}
     const stalled=!player.paused&&!moved&&Date.now()-lastAdvance>=15000
     const recovered=live.includes(playing)&&(!['online','fallback'].includes(before?.state)||item.version!==before?.version)
-    if(live.includes(playing)&&(stalled||recovered&&(player.error||player.ended||reconnectTimer&&!moved&&player.readyState<3))){
+    if((live.includes(playing)||item.continuous)&&(stalled||recovered&&(player.error||player.ended||reconnectTimer&&!moved&&player.readyState<3))){
      play(playing,true)
     }
    }

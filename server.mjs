@@ -33,7 +33,8 @@ const origin=http.createServer((q,r)=>{
 })
 await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve))
 const demo='http://127.0.0.1:'+origin.address().port+'/main.m3u8'
-startMonitor(new URL(demo).origin)
+const webBuild=createHash('sha256').update(fs.readFileSync('public/index.html')).digest('hex')
+startMonitor(new URL(demo).origin,id=>viewer({headers:{}}).allow(id))
 const routes=new Map(),reverse=new Map()
 function register(id,url,edge){
  const key=id+" "+(edge||"")+" "+(config[id]?.url||"")+" "+url
@@ -125,7 +126,7 @@ http.createServer(async(q,r)=>{
   const {androidBuild,iosBuild}=releases()
   return r.end(JSON.stringify({androidBuild,iosBuild,viewer:user.name,total:rows.length,available:rows.filter(c=>c.available).length,channels:rows}))
  }
- if(path==='/api/status'){r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{channels:snapshot.channels,additions:snapshot.additions}:snapshot))}
+ if(path==='/api/status'){r.setHeader('X-Qingkong-Build',webBuild);r.setHeader('content-type','application/json');const snapshot=status();const compact=q.url.includes('?compact=1');snapshot.channels=snapshot.channels.map(c=>user.allow(c.id)?{...(compact?{id:c.id,state:c.state,version:c.version,reason:c.reason}:c),captions:captionStatus(c.id),continuous:continuous(c.id,poolsById)}:{id:c.id,state:'locked'});return r.end(JSON.stringify(compact?{channels:snapshot.channels,additions:snapshot.additions}:snapshot))}
  if(path==='/api'){
  r.setHeader('content-type','application/json')
  return r.end(JSON.stringify(Object.keys(config).filter(accessible)))
