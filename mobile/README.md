@@ -32,6 +32,31 @@ Android 8.0 起，原生 Java 界面，VideoView 播放 HLS。iOS 16 起，Swift
 
 没有 Apple Developer 资格时不能向公众发布原生安装包，mobileconfig 不能代替签名。此目录提供原生源码及 XcodeGen 工程定义，未提供伪装成应用的网页快捷方式。
 
+### 由 Xcode 自动签名
+
+在 Mac 安装 Xcode 16 或更新版本，在 Xcode → Settings → Accounts 登录 Apple 账号并完成授权，执行 `brew install xcodegen`。在仓库根目录执行下面的命令。示例中的 TEAM_ID 和 DEVICE_ID 需要换成自己的团队标识和设备 UDID。请勿向聊天、网站或公开仓库提交密码、验证码、证书私钥或签名包。
+
+个人自用可在 Xcode 中选择免费的 Personal Team。连接并信任 iPhone，开启开发者模式，通过 Xcode → Window → Devices and Simulators 查看 Identifier。个人团队的签名有效期通常为 7 天，到期需重新签名安装。若不知道团队标识，先在 mobile/ios 内执行 `xcodegen generate && open Qingkong.xcodeproj`，在 Signing & Capabilities 选择团队，查看 Build Settings 里的 Development Team 值。
+
+```sh
+export TV_DOMAIN=tv.example.com
+export TEAM_ID=ABC1234567
+export DEVICE_ID=00000000-0000000000000000
+bash mobile/ios/sign.sh device
+```
+
+脚本使用系统登录的开发者身份，允许 Xcode 自动登记指定设备并管理证书及配置文件，核验签名、团队、应用标识及站点后安装到该设备。默认使用团队专属应用标识，覆盖已有安装时应额外设置原 BUNDLE_ID。每次运行都会重新生成 Xcode 工程，定制项请通过环境变量传入。
+
+向用户发布须加入 Apple Developer Program，在 App Store Connect 登记应用，使用有分发权限的团队和对应的应用标识。沿用上面设置的域名和团队，指定未使用过的构建号。
+
+```sh
+BUNDLE_ID=com.example.tv BUILD_NUMBER=5 bash mobile/ios/sign.sh store
+```
+
+脚本只在 Mac 本地导出并验证 App Store Connect IPA，打印文件路径。请用 Transporter 上传，完成 TestFlight 或 App Store 发布后，按下方步骤填写真实链接。分发包不能直接通过 Safari 安装。未签名通用包不会被替换。Apple 开发者授权和签名资格不能用 HTTPS 证书代替。
+
+### 通过 Xcode Organizer 手动发布
+
 在装有 Xcode 的 Mac 上登录开发者账号，安装 XcodeGen，填入实际域名、Team ID 和唯一的 App ID。首次上传前在 App Store Connect 建立对应的应用记录。脚本生成 Xcode 工程并以自动签名归档。
 
 ```sh

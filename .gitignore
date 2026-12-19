@@ -31,3 +31,9 @@ mobile/ios/build/
 
 # Only the reviewed generic unsigned iOS client. Never commit signing material.
 !mobile/distribution/Qingkong-unsigned.ipa
+
+# Local Apple signing credentials and generated Xcode metadata
+*.p8
+*.pfx
+*.cer
+mobile/ios/Info.plist
