@@ -12,7 +12,7 @@ import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
 import {published,config,status,startMonitor,retryOffline,report,fail,poolsById} from "./monitor.mjs"
-import {releases} from './releases.mjs'
+import {releases,webRelease} from './releases.mjs'
 import {appleProject,signedProfile} from './ios.mjs'
 const base=baseURL()
 
@@ -33,6 +33,7 @@ const origin=http.createServer((q,r)=>{
 })
 await new Promise(resolve=>origin.listen(0,'127.0.0.1',resolve))
 const demo='http://127.0.0.1:'+origin.address().port+'/main.m3u8'
+const release=webRelease()
 const webBuild=createHash('sha256').update(fs.readFileSync('public/index.html')).digest('hex')
 startMonitor(new URL(demo).origin,id=>viewer({headers:{}}).allow(id))
 const routes=new Map(),reverse=new Map()
@@ -69,6 +70,11 @@ http.createServer(async(q,r)=>{
  const user=viewer(q,path==='/api/status'||path==='/api/channels'?r:null)
  const accessible=id=>user.allow(id)&&active(id)
  if(q.method!=='GET'&&!(q.method==='HEAD'&&/^\/(?:live|mobile|safe|select|quality|video|buffer|stream)\//.test(path)))return r.writeHead(405).end()
+ if(path==='/api/version'){
+  r.setHeader('Content-Type','application/json')
+  return r.end(JSON.stringify({...release,year:new Date().getUTCFullYear()}))
+ }
+ if(path==='/credits.js'||path==='/credits.css')return file(r,'public'+path)
  if(path==='/apps')return file(r,'public/apps.html')
  if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path)
  if(path==='/apps/ios')return file(r,'public/install.html')

@@ -1,0 +1,11 @@
+.qk-credit{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px 12px;margin:16px auto;padding:6px 0;font:12px/1.5 system-ui,sans-serif;color:#98aabe;text-align:center;letter-spacing:0}
+.qk-credit b{font:500 11px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;border:1px solid #849ab54a;border-radius:6px;padding:1px 7px}
+.qk-credit span,.qk-credit b{white-space:nowrap}
+.qk-credit em{font-style:normal}
+#login .qk-credit,.workspace .qk-credit{color:#526a72}
+@media(max-width:880px){
+ .qk-credit{font-size:11px;margin:3px auto;gap:2px 8px}
+ .qk-credit b{font-size:10px}
+ .qk-credit em{width:100%}
+ .qk-credit.qk-live em{display:none}
+}

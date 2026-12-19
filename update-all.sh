@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 docker compose config -q
+sh ./stamp-version.sh
 docker compose restart app
 docker compose up -d --no-deps --wait app
 echo "网页、播放接口和 iOS 工程已更新。"

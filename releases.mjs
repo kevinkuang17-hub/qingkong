@@ -4,6 +4,10 @@ import {appleLink} from './ios.mjs'
 
 let cache
 const read=path=>fs.existsSync(path)?fs.readFileSync(path,'utf8').trim():''
+export function webRelease(stamp=read('private/web-version')){
+ const match=/^(\d+\.\d+\.\d+) ([a-f0-9]{40})$/.exec(stamp)
+ return {version:match?.[1]||'1.4.0-local',revision:match?.[2].slice(0,10)||null}
+}
 export function releases(){
  const apk='private/mobile/android.apk'
  const stat=fs.statSync(apk,{throwIfNoEntry:false})

@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/logo.svg"><link rel="apple-touch-icon" href="/touch.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#090e16"><script>const initialStatus=fetch("/api/status?compact=1",{cache:"no-store",signal:AbortSignal.timeout?.(8000)}).catch(()=>null)</script><title>晴空电视 · 频道大厅</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/logo.svg"><link rel="apple-touch-icon" href="/touch.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#090e16"><script>const initialStatus=fetch("/api/status?compact=1",{cache:"no-store",signal:AbortSignal.timeout?.(8000)}).catch(()=>null)</script><title>晴空电视 · 频道大厅</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script>
 <style>
 :root{color-scheme:dark;--lime:#aff26b;--muted:#99a9bd;--panel:#131c29;--line:#233043}
 *{box-sizing:border-box}body{background:#090e16;color:#f5f8fe;margin:0;font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}header,main{width:min(1220px,92%);margin:auto}header,.brand,.row,.controls,footer,.tools,.tabs,.action,.quick button,.quick h3,.badge,.section-title{display:flex;align-items:center;gap:12px}header{height:82px;gap:22px}.brand{font-size:22px;font-weight:800;letter-spacing:1px;white-space:nowrap}.brand i{display:grid;place-items:center;background:var(--lime);color:#111d17;width:37px;height:32px;border-radius:10px;font-style:normal;font-size:16px}
@@ -61,7 +61,7 @@ video::cue{font-family:system-ui,sans-serif;color:white;background:rgba(4,12,24,
 <div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>频道快捷栏</small></h3><div id="rail"></div></aside></div>
 <div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
 <nav class="tabs" aria-label="频道分类"></nav><div id="grid"></div>
-<footer><span id="status" role="status">正在读取频道状态…</span><button id="test">▷ 高清播放测试</button></footer></main>
+<footer><span id="status" role="status">正在读取频道状态…</span><button id="test">▷ 高清播放测试</button></footer><div class="qk-credit qk-live"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></main>
 <script src="/channels.js"></script><script async src="/hls.js" id="engine" onerror="this.dataset.failed=1"></script><script>
 const $=s=>document.querySelector(s),hero=$('.hero')
 let tab=groups.length-2,fav=[],live=[],hls,recent=[]

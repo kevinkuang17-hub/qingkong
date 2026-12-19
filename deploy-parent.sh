@@ -34,7 +34,7 @@ else
  done
  backup=$(mktemp -d "$dst-web-backup.XXXXXXXX")
  echo "原网页和服务代码备份在 $backup"
- git -C "$src" ls-tree -r --name-only "$rev" | grep -E '^([a-zA-Z0-9_-]+\.mjs|public/[a-zA-Z0-9._-]+|update-web\.sh|build-android\.sh|mobile/android/(TV\.java|AndroidManifest\.xml|build\.sh|res/drawable/icon\.xml)|webclip\.plist)$' > "$backup/files"
+ git -C "$src" ls-tree -r --name-only "$rev" | grep -E '^([a-zA-Z0-9_-]+\.mjs|public/[a-zA-Z0-9._-]+|stamp-version\.sh|update-web\.sh|build-android\.sh|mobile/android/(TV\.java|AndroidManifest\.xml|build\.sh|res/drawable/icon\.xml)|webclip\.plist)$' > "$backup/files"
  while IFS= read -r f; do
   [ ! -L "$f" ] || fail "目标是符号链接，停止更新 $f"
   if [ -e "$f" ]; then
@@ -46,4 +46,5 @@ else
  tar --no-same-owner -xf "$backup/release.tar"
 fi
 echo "已将 $rev 部署至 $dst"
+export QK_RELEASE_SOURCE="$src"
 exec sh ./update-web.sh "$domain"

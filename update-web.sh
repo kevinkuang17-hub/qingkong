@@ -13,6 +13,7 @@ if [ "$(pwd -P)" != "$mount" ]; then
 fi
 expected=$(sha256sum public/index.html | cut -d' ' -f1)
 echo "已核对容器目录 $mount ，目标首页 $expected"
+sh ./stamp-version.sh
 docker compose restart app
 docker compose exec -T app node - "$expected" <<'JS'
 const {createHash}=require('node:crypto')
@@ -52,4 +53,12 @@ check -D "$dir/headers" -o /dev/null "https://$domain/api/status?compact=1"
 tr -d '\r' < "$dir/headers" | grep -Eiq "^x-qingkong-build: *$expected$" || {
  echo '公网状态接口与首页版本不一致，请检查 /api/ 的反代和缓存规则。'; exit 1;
 }
+if [ -s private/web-version ]; then
+ read -r version revision < private/web-version
+ check -o "$dir/version" "https://$domain/api/version"
+ grep -Fq "\"version\":\"$version\"" "$dir/version" && grep -Fq "\"revision\":\"$(printf '%.10s' "$revision")\"" "$dir/version" || {
+  echo '公网版本号或提交与本次部署不符'; exit 1;
+ }
+ echo "公网版本 v$version"
+fi
 echo "公网首页和状态接口校验通过，请重新打开 https://$domain/?build=$expected"

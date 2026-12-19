@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>扫码登录 · 晴空电视</title>
+<title>扫码登录 · 晴空电视</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#090e16;color:#f4f7ff;font:16px/1.6 system-ui,sans-serif;color-scheme:dark}main{width:min(92%,420px);margin:6vh auto}header{display:flex;align-items:center;gap:10px;margin:20px 0;font-size:20px;font-weight:750}img{border-radius:12px}a{color:#b2f57c;text-decoration:none;font-size:14px;margin-left:auto}section{border:1px solid #293a50;background:#121c29;border-radius:24px;text-align:center;padding:24px}h1{font-size:24px;margin:0}p,small{color:#b6c7dc}p{font-size:15px;margin:12px 0}#qr svg{display:block;width:min(100%,252px);height:auto;margin:auto;border-radius:15px}strong{font-size:28px;letter-spacing:5px;display:block;color:#b2f57c;font-variant-numeric:tabular-nums}input,button{padding:13px 14px;width:100%;margin-top:10px;font:inherit;border-radius:12px;border:0}input{background:#0b131e;border:1px solid #374961}button{background:#b2f57c;color:#102238;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#state{display:block;margin-top:12px}#user{overflow-wrap:anywhere}
 </style>
@@ -11,5 +11,5 @@
 <p id="user"></p>
 <form id="auth" hidden><input aria-label="观看账号" placeholder="观看账号" autocomplete="username" required id="name"><input id="pass" aria-label="密码" type="password" autocomplete="current-password" required placeholder="密码"><button>登录手机账号</button></form>
 <button hidden id="approve">确认登录另一台设备</button><button hidden id="again">重新获取二维码</button>
-<small id="state" role="status"></small></section></main>
+<small id="state" role="status"></small></section><div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></main>
 <script src="/qr.js"></script><script src="/pair.js"></script></html>
