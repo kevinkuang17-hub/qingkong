@@ -63,11 +63,11 @@ export function catalog(text,supplement=false,multicast=new Set()){
    try{external(url)}catch{continue}
    if(contradicts(id,url)||url.hash||url.username||url.password)continue
    // Exclude tokens, nested URLs, multicast proxies and unknown scripts.
-   if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))continue
+   if(url.search&&!/^\?(?:id|ch|cid|channel)=[a-z0-9_-]{1,40}$/i.test(url.search))continue
    if(/\/(?:udp|rtp)\/|@|\.mp4$|\.flv$/i.test(url.pathname))continue
    // Some regional catalogs publish extension-based aliases. Never fetch arbitrary scripts.
    const alias=!url.search&&/^\/[a-z0-9-]{3,64}\.ctv$/i.test(url.pathname)
-   if(!alias&&!/\.m3u8$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
+   if(!alias&&!/\.m3u8?$/i.test(url.pathname)&&!/^\/(?:[a-z0-9_-]+\/){0,2}[a-z0-9_-]{3,40}$/i.test(url.pathname)&&!(/\.php$/i.test(url.pathname)&&url.search))continue
    const row=item(id,url,info,Number(info.match(/(\d{3,4})p/i)?.[1]||0),true)
    result.push(row)
    continue
@@ -236,7 +236,7 @@ export function permittedCandidates(items,rule,now=Date.now()){
   try{url=external(item.url)}catch{return false}
   if(excluded.has(url.origin)||contradicts(item.id,url))return false
   if(manual.has(url.origin))return true
-  if(url.search&&!/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))return false
+  if(url.search&&!/^\?(?:id|ch|cid|channel)=[a-z0-9_-]{1,40}$/i.test(url.search))return false
   return item.directories?.some(k=>scopes.has(k))
  })
 }

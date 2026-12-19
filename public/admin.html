@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script><link rel="stylesheet" href="/admin.css?v=325"></head><body>
+<title>晴空电视 · 管理控制台</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script><link rel="stylesheet" href="/admin.css?v=326"></head><body>
 <output id="message" role="status"></output>
 <div id="login"><div class="panel"><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><h1>登录管理控制台</h1><form id="auth"><label>管理密钥<input id="token" type="password" autocomplete="off" placeholder="请输入管理密钥" required></label><button type="submit">进入管理</button></form><p>在服务器运行 <code>./setup-admin.sh</code> 获取密钥。刷新或关闭页面后需要重新登录。</p><a href="/">← 返回观看</a><div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></div></div>
 <main hidden><aside><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v13H3zM9 21h6M10 9l5 2.5-5 2.5z"/></svg>晴空电视</div><nav><small>自动接入</small><button data-tab="sources"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg>来源管理</button>
@@ -13,7 +13,7 @@
 </nav><a href="/">← 返回观看</a></aside>
 <div class="workspace">
 <header><h1 id="heading">来源管理</h1><div class="tools"><small id="summary"></small><button id="logout">退出登录</button></div></header>
-<div id="metrics"><div><span>频道总数</span><b id="total">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v14H3zM9 2l3 4 3-4M10 10l5 3-5 3z"/></svg></div><div><span>可播放</span><b id="live">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg></div><div><span>离线</span><b id="down">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg></div><div><span>未接入</span><b id="waiting">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg></div><div><span>检测中</span><b id="checking">—</b></div><div><span>授权到期</span><b id="expired">—</b></div></div>
+<div id="metrics"><div data-filter=""><span>频道总数</span><b id="total">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v14H3zM9 2l3 4 3-4M10 10l5 3-5 3z"/></svg></div><div data-filter="good"><span>可播放</span><b id="live">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg></div><div data-filter="offline"><span>离线</span><b id="down">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg></div><div data-filter="empty"><span>未接入</span><b id="waiting">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6c0-4 18-4 18 0s-18 4-18 0v12c0 4 18 4 18 0V6M3 12c0 4 18 4 18 0"/></svg></div><div data-filter="checking"><span>检测中</span><b id="checking">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6v6l4 2M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"/></svg></div><div data-filter="expired"><span>授权到期</span><b id="expired">—</b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div></div>
 <form id="batch" novalidate>
 <section id="sources" class="panel">
 <h2>直播来源 <span id="sourceNum"></span></h2><p>选择有转播授权的来源。取消自动选中的来源后，后续同步将持续排除它。</p>
@@ -26,7 +26,7 @@
 <h2>分发授权 <span id="edgeNum"></span></h2>
 <p>在「来源管理」选中来源后，展开对应分组选择目标地址。授权适用于该来源的整组频道。智能修复允许同协议、同端口的央视公网节点轮换，需单独开启。</p>
 <div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="edgeQuery" aria-label="搜索来源、分发地址或频道" placeholder="搜索来源、分发地址或频道"></label><select id="edgeFilter" aria-label="分发状态"><option value="">全部节点</option><option value="off">待授权</option><option value="on">已授权</option><option value="rotate">已开启修复</option></select></div>
-<div class="bar"><span id="edgeCount"></span><button type="button" id="expand">全部展开</button><button type="button" id="collapse">全部收起</button></div>
+<div class="bar"><span id="edgeCount"></span><button type="button" id="approveAllEdges" class="accent-link">一键勾选全部待授权节点</button><button type="button" id="expand">全部展开</button><button type="button" id="collapse">全部收起</button></div>
 <div id="cdnChoices"></div><div class="empty" id="edgeEmpty" hidden>暂无符合条件的分发节点</div>
 </section>
 <section id="rules" hidden><div class="panel"><h2>按目录自动接入</h2><p>仅选择有权转播现有及后续来源的目录。新增来源检测通过后自动接入。公开目录不代表拥有转播权限，HTTP 明文传输可能被篡改。</p>
@@ -45,7 +45,7 @@
 <footer><div><b id="dirty"></b><span id="coverage"></span></div><button type="button" id="undo">还原</button><button type="submit">保存匹配规则</button></footer></form>
 <section id="health" hidden><div class="panel"><h2 id="healthTitle">频道诊断</h2><p><span id="auto"></span><br><span id="sync"></span></p>
 <div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="healthQuery" aria-label="搜索频道、域名或 IP" placeholder="搜索频道、域名或 IP"></label><select aria-label="筛选状态" id="healthFilter"><option value="">全部状态</option><option value="good">可播放</option><option value="offline">仅离线</option><option value="expired">授权到期</option><option value="bad">异常频道</option><option value="empty">未接入</option><option value="checking">检测中</option></select></div>
-<div class="toolbar"><button id="retryOffline">复测离线频道</button><button id="exportHealth">下载异常诊断</button><small>仅含频道名、检测时间、线路数量和故障原因</small></div>
+<div class="toolbar"><button id="retryOffline">复测离线频道</button><button id="jumpEdges" hidden>处理待授权分发节点</button><button id="exportHealth">下载异常诊断</button><small>仅含频道名、检测时间、线路数量和故障原因</small></div>
 <div id="diagnostics"></div><div class="empty" id="healthEmpty" hidden>暂无符合条件的记录</div></div></section>
 <section id="lines" hidden><div class="panel"><h2 id="title">添加线路或订阅</h2>
 <form id="edit" autocomplete="off">
@@ -59,15 +59,17 @@
 <section id="catalog" hidden><div class="panel"><h2 id="catalogTitle">公开目录候选</h2><p>可将单条候选填入线路编辑器，确认授权并保存。</p>
 <div class="toolbar"><label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17l5 5M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><input type="search" id="catalogQuery" aria-label="搜索频道、域名或 IP" placeholder="搜索频道、域名或 IP"></label><select aria-label="筛选状态" id="catalogFilter"><option value="">全部画质</option><option value="hd">720p 及以上</option><option value="full">1080p 及以上</option></select></div>
 <div id="candidates"></div><div class="empty" id="catalogEmpty" hidden>暂无符合条件的记录</div></div></section>
-<section id="accounts" hidden><div class="panel"><h2>公开观看范围</h2><p>所有人都能观看公开频道。勾选整组会包含未来新增频道，可单独取消组内频道。搜索只筛选列表，整组操作对全部频道生效。</p>
-<button id="useSuggested">载入推荐的 6 台（保存后生效）</button>
-<div id="guests" class="choices"></div><div id="guestsList" class="access-list"></div><button id="savePublic">保存公开范围</button>
-</div><div class="panel"><h2>观看账号</h2><form id="person"><div class="row"><label>观看账号<input required id="uname" pattern="[a-z0-9_.\-]{3,32}" placeholder="3–32 位小写字母、数字、点、下划线或横线"></label>
+<section id="accounts" hidden><div class="panel"><div class="panel-head"><div><h2>公开观看范围</h2><p>游客无需登录即可观看公开频道。勾选整组会自动包含该组未来新增频道，也可单独勾选或取消单台。</p></div><button id="savePublic">保存公开范围</button></div>
+<div class="quick-actions"><button type="button" id="guestsAll">全部开放</button><button type="button" id="guestsLive">仅选当前可播</button><button type="button" id="useSuggested">载入推荐 6 台</button><button type="button" id="guestsNone">清空公开范围</button></div>
+<div id="guests" class="choices"></div><div id="guestsList" class="access-list"></div>
+</div><div class="panel"><div class="panel-head"><div><h2>观看账号与权限 <span id="accountMode" class="tag on">新建账号</span></h2><p>账号可观看「公开频道 + 账号额外权限」的并集。停用账号会立即注销该账号所有设备登录。</p></div></div>
+<form id="person"><div class="row"><label>观看账号<input required id="uname" pattern="[a-z0-9_.\-]{3,32}" placeholder="3–32 位小写字母、数字、点、下划线或横线"></label>
 <label>密码<input id="pwd" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位，编辑时留空保留原密码"></label></div>
-<p>账号额外权限 · 可选整组或单台。停用账号将注销该账号，公开频道仍可观看。</p><div id="rights" class="choices"></div>
-<div id="rightsList" class="access-list"></div><button type="submit">保存账号</button><button type="button" id="newPerson">新建 / 清空</button></form></div><div class="panel"><h2>账号列表</h2><div id="people"></div></div></section>
+<div class="quick-actions"><button type="button" id="rightsAll">全选全部频道</button><button type="button" id="rightsLive">仅选当前可播</button><button type="button" id="rightsNone">清空额外权限</button></div>
+<div id="rights" class="choices"></div>
+<div id="rightsList" class="access-list"></div><div class="form-actions"><button type="submit">保存账号</button><button type="button" id="newPerson">新建 / 清空</button></div></form></div><div class="panel"><h2>账号列表</h2><div id="people"></div></div></section>
 <section id="feed" class="panel" hidden><h2>晴空电视订阅</h2><p id="totals"></p>
 <div class="row"><input readonly aria-label="订阅地址" id="address"><button id="copy">复制地址</button></div>
 <a href="/live.m3u" download="qingkong.m3u">下载 M3U</a>　<a href="/api/channels" download="channels.json">下载频道目录</a>
 </section>
-<div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></div></main><script src="/channels.js"></script><script src="/admin.js?v=325"></script></body></html>
+<div class="qk-credit"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></div></main><script src="/channels.js"></script><script src="/admin.js?v=326"></script></body></html>

@@ -118,6 +118,17 @@ el('edgeQuery').oninput=el('edgeFilter').onchange=()=>filterEdges(true)
 for(const id of ['expand','collapse'])el(id).onclick=()=>{
  for(const g of edgeGroups())if(!g.hidden)g.open=id==='expand'
 }
+el('approveAllEdges').onclick=()=>{
+ let changed=0
+ for(const group of edgeGroups()){
+  for(const b of edgeBoxes(group)){
+   if(!b.disabled&&!b.checked){b.checked=true;changed++}
+  }
+ }
+ if(!changed)return message('当前没有待授权的分发节点。')
+ changeRules()
+ message('已勾选 '+changed+' 个待授权分发节点，请点击底部「保存匹配规则」生效。')
+}
 function makeGroup(origin,targets,lines,rule){
  const group=node('details'),summary=node('summary'),tools=node('div','','groupTools')
  group.dataset.origin=origin
@@ -170,7 +181,7 @@ let manual=new Set(),excluded=new Set()
 const scopes=()=>Array.from(el('scopes').querySelectorAll('input:checked'),x=>x.value)
 function covered(line,dirs){
  const url=new URL(line.url)
- return (!url.search||/^\?id=[a-z0-9_-]{1,40}$/i.test(url.search))&&line.directories?.some(k=>dirs.includes(k))
+ return (!url.search||/^\?(?:id|ch|cid|channel)=[a-z0-9_-]{1,40}$/i.test(url.search))&&line.directories?.some(k=>dirs.includes(k))
 }
 function selectOrigin(origin,checked){
  if(checked){
@@ -329,9 +340,15 @@ function showHealth(data){
  el('live').textContent=live
  el('down').textContent=data.channels.filter(c=>c.state==='offline').length
  for(const id of ['checking','expired'])el(id).textContent=data.channels.filter(c=>c.state===id).length
- el('down').parentElement.onclick=()=>{navigate('health');el('healthFilter').value='offline';el('healthQuery').value='';filterCards('health')}
+ for(const box of document.querySelectorAll('#metrics>div')){
+  box.onclick=()=>{navigate('health');el('healthFilter').value=box.dataset.filter||'';el('healthQuery').value='';filterCards('health')}
+ }
  const offline=data.channels.filter(c=>c.state==='offline')
  el('retryOffline').disabled=!offline.length
+ const pendingEdges=data.channels.reduce((n,c)=>n+(c.needsGrant||0),0)
+ el('jumpEdges').hidden=!pendingEdges
+ if(pendingEdges)el('jumpEdges').textContent='待授权分发节点 ('+pendingEdges+')'
+ el('jumpEdges').onclick=()=>{navigate('edges');el('edgeFilter').value='off';el('edgeQuery').value='';filterEdges(true)}
  el('exportHealth').onclick=()=>{
   const rows=data.channels.filter(c=>!['online','fallback'].includes(c.state)).map(c=>[
    names.get(c.id),({offline:'离线',checking:'复检中',empty:'缺源',expired:'到期'})[c.state]||c.state,
@@ -365,10 +382,21 @@ function render(data,status){
  for(const entry of data.candidates)card('candidates',names.get(entry.id)+' · '+new URL(entry.url).origin,entry.height?entry.height+'p':'画质未知',{填入:()=>form(entry)}).dataset.filter=entry.height>=1080?'hd full':entry.height>=720?'hd':''
  for(const c of status.channels){
   const state={empty:'未接入',online:'正常',unstable:'连接不稳',checking:'检测中',fallback:'已切换备用',offline:'离线',expired:'到期'}[c.state]
-  card('diagnostics',names.get(c.id)+' · '+state,[hostSummary(c),c.timeouts?c.timeouts+' 条超时，后台轮换检测':'',c.needsGrant?c.needsGrant+' 条需分发授权':'',c.lines?.join(' / ')||c.reason,c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')).dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad offline',expired:'bad expired'})[c.state]||c.state
+  const art=document.createElement('article')
+  art.dataset.filter=({online:'good',fallback:'good',unstable:'good bad',offline:'bad offline',expired:'bad expired'})[c.state]||c.state
+  const head=node('div','','diag-head')
   const badge=node('span',state,'tag '+(['online','fallback'].includes(c.state)?'on':['offline','expired','unstable'].includes(c.state)?'bad':''))
-  el('diagnostics').lastChild.firstChild.textContent=names.get(c.id)+'  '
-  el('diagnostics').lastChild.firstChild.after(badge)
+  head.append(node('strong',names.get(c.id)||c.id),badge)
+  if(c.needsGrant){
+   const fix=node('button','去授权分发节点 ('+c.needsGrant+')','diag-action')
+   fix.type='button'
+   fix.onclick=()=>{navigate('edges');el('edgeFilter').value='off';el('edgeQuery').value=names.get(c.id)||c.id;filterEdges(true)}
+   head.append(fix)
+  }
+  const summary=[hostSummary(c),c.timeouts?c.timeouts+' 条超时，后台轮换检测':'',c.needsGrant?c.needsGrant+' 条需分发授权':'',!c.lines?.length?c.reason:'',c.format,c.duplicates?'合并重复线路 '+c.duplicates+' 条':'',c.mediaHosts?'分片主机 '+c.mediaHosts+' 个':'',c.reserve?.costPercent!=null?'分片下载耗时占片长 '+c.reserve.costPercent+'%'+(c.reserve.stressed?' · 持续偏慢':''):'',c.reserve?.levels?.length?'画质 '+c.reserve.levels.map(h=>h+'p').join(' / '):'',c.reserve?'缓存 '+c.reserve.seconds+' 秒 · 预取备用 '+c.reserve.standby+' 片':'',c.reserve?.pendingSeconds?'待播储备 '+c.reserve.pendingSeconds+' 秒':'',c.reserve?.edgeRecoveredAt?'节点恢复 '+new Date(c.reserve.edgeRecoveredAt).toLocaleTimeString():'',c.reserve?.switchedAt?'上次切换 '+new Date(c.reserve.switchedAt).toLocaleTimeString()+(c.reserve.gapMs==null?' · 时间差未知':' · 时间差 '+c.reserve.gapMs+' ms'):'',c.count?c.count+' 条线路':'',c.queued?'另有 '+c.queued+' 条候选轮换检测':'',c.healthy>1?'可用备用 '+(c.healthy-1)+' 条'+(c.mediaHosts===1?'（共用分片主机）':''):c.healthy===1?(c.recentEdge?'单源 · 已保留其他分发节点':'单源 · 持续查找备用'):'',c.ms?c.ms+' ms · '+c.kbps+' kbps':'',c.checked?new Date(c.checked).toLocaleTimeString():''].filter(Boolean).join(' · ')
+  art.append(head,node('small',summary))
+  if(c.lines?.length)art.append(node('div',c.lines.join(' / '),'diag-lines'))
+  el('diagnostics').append(art)
  }
  filterCards('health');filterCards('catalog')
 }
@@ -423,10 +451,13 @@ el('cancel').onclick=reset
 el('logout').onclick=()=>location.reload()
 
 let lastAudience='',editingDisabled=false
+function liveIds(){
+ return (lastData?.status?.channels||[]).filter(c=>['online','fallback'].includes(c.state)).map(c=>c.id)
+}
 function options(id,access,include=[],exclude=[]){
  const root=el(id),list=el(id+'List')
  root.replaceChildren()
- list.innerHTML='<div class="filters"><input type="search" placeholder="搜索频道、地区或分组"><label><input type="checkbox">只看已选</label><output></output></div><div class="stationGrid"></div>'
+ list.innerHTML='<div class="filters"><input type="search" placeholder="搜索频道、地区或分组"><label><input type="checkbox">只看已选</label><button type="button" data-pick="1">全选当前</button><button type="button" data-pick="0">取消当前</button><output></output></div><div class="stationGrid"></div>'
  const [search,only]=list.querySelectorAll('input'),grid=list.lastElementChild
  const rows=channels.map(([key,,,g])=>{
   const label=document.createElement('label'),box=document.createElement('input')
@@ -435,18 +466,31 @@ function options(id,access,include=[],exclude=[]){
   label.append(box,names.get(key));grid.append(label)
   return {box,label,g,text:[key,names.get(key),groups[g]].join(' ').toLowerCase()}
  })
+ const groupStats=[]
  function filter(){
   const term=search.value.trim().toLowerCase()
   for(const r of rows)r.label.hidden=(only.checked&&!r.box.checked)||!r.text.includes(term)
   list.querySelector('output').textContent='已选 '+rows.filter(r=>r.box.checked).length+' / '+rows.length+' 台'
+  for(const {g,count} of groupStats){
+   const items=rows.filter(r=>r.g===g)
+   count.textContent=items.filter(r=>r.box.checked).length+'/'+items.length
+  }
  }
- search.oninput=filter;list.onchange=filter;filter()
+ for(const btn of list.querySelectorAll('[data-pick]'))btn.onclick=()=>{
+  const on=btn.dataset.pick==='1'
+  for(const r of rows)if(!r.label.hidden)r.box.checked=on
+  filter()
+ }
+ search.oninput=filter;list.onchange=filter
  groups.slice(0,-2).forEach((g,i)=>{
-  const l=document.createElement('label'),b=document.createElement('input')
+  const l=document.createElement('label'),wrap=document.createElement('span'),b=document.createElement('input'),count=document.createElement('small')
   b.type='checkbox';b.value=i;b.checked=access.includes(i)
   b.onchange=()=>{for(const r of rows)if(r.g===i)r.box.checked=b.checked;filter()}
-  l.append(b,g+'　');root.append(l)
+  wrap.append(b,g)
+  l.append(wrap,count);root.append(l)
+  groupStats.push({g:i,count})
  })
+ filter()
 }
 function selection(id){
  const access=Array.from(el(id).querySelectorAll(':checked'),x=>Number(x.value))
@@ -466,19 +510,33 @@ function drawAccounts(data){
  options('guests',data.public,data.include,data.exclude)
  el('people').replaceChildren()
  if(!data.users.length)el('people').textContent='暂无观看账号'
- for(const u of data.users)card('people',u.name+(u.disabled?' · 已停用':''),'账号授权 '+totalAccess(u)+' 台 · 同时可看公开频道',{
-  编辑:()=>{el('person').scrollIntoView({block:'center'});editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;options('rights',u.access,u.include,u.exclude);el('pwd').value=''},
-  [u.disabled?'启用':'停用']:()=>update({...u,action:'account',disabled:!u.disabled}),
-  退出所有设备:()=>confirm('让 '+u.name+' 的所有设备退出登录？')&&update({action:'revoke',name:u.name}),
-  删除:()=>confirm('删除 '+u.name+' 的观看账号？')&&update({...u,action:'account',remove:true})
- })
+ for(const u of data.users){
+  const groupNames=u.access.map(i=>groups[i]).filter(Boolean)
+  const desc=['账号授权 '+totalAccess(u)+' 台',groupNames.length?'整组：'+groupNames.join('、'):'仅单台授权','同时可看公开频道'].join(' · ')
+  const item=card('people',u.name+(u.disabled?' · 已停用':''),desc,{
+   编辑:()=>{el('person').scrollIntoView({block:'center'});editingDisabled=u.disabled;el('uname').value=u.name;el('uname').readOnly=true;el('accountMode').textContent='正在编辑：'+u.name;el('accountMode').className='tag bad';options('rights',u.access,u.include,u.exclude);el('pwd').value=''},
+   [u.disabled?'启用':'停用']:()=>update({...u,action:'account',disabled:!u.disabled}),
+   退出所有设备:()=>confirm('让 '+u.name+' 的所有设备退出登录？')&&update({action:'revoke',name:u.name}),
+   删除:()=>confirm('删除 '+u.name+' 的观看账号？')&&update({...u,action:'account',remove:true})
+  })
+  const tag=node('span',u.disabled?'已停用':'正常','tag '+(u.disabled?'bad':'on'))
+  item.firstChild.textContent=u.name+'  '
+  item.firstChild.after(tag)
+ }
 }
+const allGroupIndexes=()=>groups.slice(0,-2).map((_,i)=>i)
+el('guestsAll').onclick=()=>options('guests',allGroupIndexes())
+el('guestsLive').onclick=()=>options('guests',[],liveIds())
+el('guestsNone').onclick=()=>options('guests',[])
 el('useSuggested').onclick=()=>options('guests',[],JSON.parse(lastAudience).suggested)
+el('rightsAll').onclick=()=>options('rights',allGroupIndexes())
+el('rightsLive').onclick=()=>options('rights',[],liveIds())
+el('rightsNone').onclick=()=>options('rights',[])
 el('savePublic').onclick=()=>{
  const rules=selection('guests')
  if(confirm('将公开 '+totalAccess(rules)+' 个频道。其余频道需要账号授权，确认保存？'))update({action:'public',...rules})
 }
-function clearAccount(){editingDisabled=false;el('person').reset();el('uname').readOnly=false;options('rights',[])}
+function clearAccount(){editingDisabled=false;el('person').reset();el('uname').readOnly=false;el('accountMode').textContent='新建账号';el('accountMode').className='tag on';options('rights',[])}
 clearAccount()
 el('newPerson').onclick=clearAccount
 el('person').onsubmit=async e=>{
