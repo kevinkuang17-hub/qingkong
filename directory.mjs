@@ -81,7 +81,21 @@ export const extra=[
  ['fjkids','福建少儿',6,'FujianChildrensChannel.cn','FJTV'],
  ['hnent','湖南娱乐',6,'HunanEntertainmentChannel.cn','HNTV'],
  ['gannews','赣州新闻综合',6,'','GZRTV'],
- ['ycnews','宜昌三峡综合',6,'YichangSanxiaGeneralChannel.cn','YCTV']
+ ['ycnews','宜昌三峡综合',6,'YichangSanxiaGeneralChannel.cn','YCTV'],
+ ['cfnews', '赤峰新闻综合', 6, 'ChifengComprehensiveNewsChanel.cn', 'CFTV'],
+ ['hrbfilm', '哈尔滨影视', 6, 'HarbinMovieChannel.cn', 'HRBTV'],
+ ['lztour', '兰州文化旅游', 6, 'LanzhouCultureTourismChannel.cn', 'LZTV'],
+ ['xztv', '西藏卫视', 4, 'XizangTVChinese.cn', 'XZTV'],
+ ['xztibetan', '西藏藏语卫视', 4, 'XizangTVTibetan.cn', 'XZTV'],
+ ['lqnews', '龙泉新闻综合', 6, '', 'LQTV'],
+ ['xsnews', '象山新闻综合', 6, '', 'XSTV'],
+ ['songyang', '松阳综合', 6, '', 'SYTV'],
+ ['yhnews', '云和新闻综合', 6, '', 'YHTV'],
+ ['sznews', '苏州新闻综合', 6, '', '苏州电视'],
+ ['jingmen', '荆门新闻综合', 6, '', '荆门电视'],
+ ['qingchuan', '青川综合', 6, '', 'QCTV'],
+ ['xtnews', '邢台综合', 6, '', 'XTTV'],
+ ['yanews', '雅安新闻综合', 6, '', 'YATV']
 ]
 for(const [id,title,group,tag,brand=id.toUpperCase()] of extra)channels.push([id,brand,title,group,tag])
 export const ids=channels.map(c=>c[0])
@@ -98,7 +112,7 @@ export function directory(snapshot,active,base){
  const states=new Map(snapshot.channels.map(row=>[row.id,row]))
  return channels.map(([id,brand,title,group])=>{
   const state=states.get(id)
-  const available=active(id)&&['online','fallback','unstable'].includes(state?.state)
+  const available=active(id)&&['online','fallback'].includes(state?.state)
   return {id,name:brand+' '+title,group:groups[group],state:state?.state||'empty',checked:state?.checked||null,available,url:available?base+'/live/'+id+'.m3u8':null}
  })
 }

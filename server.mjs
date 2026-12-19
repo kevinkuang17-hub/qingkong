@@ -11,7 +11,7 @@ import {feedPath} from './feeds.mjs'
 import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
-import {config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
+import {published,config,status,startMonitor,report,fail,poolsById} from "./monitor.mjs"
 let apkTime,apkHash
 import {appleProject,appleLink,signedProfile} from './ios.mjs'
 const base=baseURL()
@@ -47,7 +47,7 @@ function register(id,url,edge){
 }
 function active(id){
  const s=config[id]
- return id==='demo'||((s?.own||/^https?:/.test(s?.url))&&Date.parse(s.until)>Date.now())
+ return id==='demo'||((s?.own||/^https?:/.test(s?.url))&&published(id))
 }
 function playlist(id){
  return new URL(id==='demo'?demo:config[id].url)

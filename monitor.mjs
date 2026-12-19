@@ -1,4 +1,4 @@
-import {mediaKind,startup} from './media.mjs'
+import {mediaKind,startup,videoPTS} from './media.mjs'
 import {variants} from './quality.mjs'
 import {expedite,automatic,discover,stats,candidates,matchProviders} from './auto.mjs'
 import fs from 'node:fs'
@@ -21,6 +21,40 @@ export function trackProgress(result,previous,now=Date.now()){
  if(now-mark.since>=mark.window&&mark.sequenceKnown)return {ok:false,reason:'直播清单停止更新',[progress]:mark}
  return result
 }
+// Keep provisional checks out of both playback and the failover pool.
+// A forced refresh of the same segment does not count as another round.
+export function qualify(next,previous,now=Date.now()){
+ const result=trackProgress(next,previous,now)
+ if(!result.ok)return result
+ const mark=result[progress],old=previous?.[progress]
+ if(!mark||!mark.sample||result.format==='Audio'){
+  return {ok:false,reason:!mark?'直播已结束':result.format==='Audio'?'只有音频':'视频分片过短'}
+ }
+ const continuous=(previous?.ok||previous?.pending)&&old?.rounds&&now-old.advanced<90000&&previous.format===result.format
+ mark.videoSeen=mark.video||!!(continuous&&old.videoSeen)
+ const moved=continuous&&mark.sample!==old.sample&&mark.value!==old.value&&
+  (!old.sequenceKnown||!mark.sequenceKnown||mark.tail>old.tail)
+ const reset=continuous&&old.sequenceKnown&&mark.sequenceKnown&&mark.tail<old.tail
+ if(!continuous||reset){
+  mark.rounds=1
+  mark.advanced=now
+ }else{
+  const advance=moved&&now-old.advanced>=8000&&mark.sample!==old.prior
+  mark.rounds=advance?Math.min(3,old.rounds+1):old.rounds
+  mark.advanced=advance?now:old.advanced
+  mark.prior=advance?old.sample:old.prior
+  if(now-mark.advanced>=Math.min(75000,mark.window))return {ok:false,reason:'直播进度停滞'}
+ }
+ if(mark.rounds>=3){
+  if(result.format==='TS'&&!mark.videoSeen)return {ok:false,reason:'未检测到视频时间戳'}
+  return result
+ }
+ return {...result,ok:false,pending:true,reason:'直播稳定性验证 '+mark.rounds+'/3'}
+}
+export function published(id,now=Date.now()){
+ const s=config[id]
+ return !!s&&Date.parse(s.until)>now&&s.confirmedAt>now-90000
+}
 export const poolsById=new Map()
 export const config=Object.create(null)
 const valid=s=>s&&Date.parse(s.until)>Date.now()
@@ -29,7 +63,7 @@ let ownOrigin,sync='off',syncedAt=0,localError=false,busy=false
 export function status(){
  return {auto:stats,sync,syncedAt,localError,channels:ids.map(id=>{
   const row=details[id]||{state:'empty'}
-  const state=config[id]&&!valid(config[id])?'expired':row.state
+  const state=config[id]&&!valid(config[id])?'expired':config[id]&&!published(id)?'checking':row.state
   const reason=state==='empty'?(stats.pending.includes(id)?'候选未确认':localError?'配置读取失败':sync==='error'?'订阅同步异常':stats.restricted.includes(id)?'仅有地区限制线路':!stats.checked?'目录同步中':stats.directories<stats.total?'目录不完整，等待重试':stats.multicastOnly.includes(id)?'仅发现组播，需转为 HLS':'暂无匹配线路'):state==='expired'?'授权到期':row.reason
   return {id,...row,state,reason}
  })}
@@ -125,7 +159,7 @@ export async function measure(s,send=request,child=null){
    const sequence=body.match(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m)?.[1]
    const target=Number(body.match(/^#EXT-X-TARGETDURATION:(\d+)/m)?.[1]||10)
    const mark=!body.includes('#EXT-X-ENDLIST')?{
-    sample:sampleHash,sequenceKnown:!!sequence,
+    video:format==='TS'&&Number.isFinite(videoPTS(sampleBytes)),sample:sampleHash,sequenceKnown:!!sequence,tail:Number(sequence)+refs.length-1,
     value:createHash('sha256').update(sequence+' '+new URL(refs.at(-1),base).pathname).digest('hex'),
     window:Math.max(75000,Math.min(300000,target*5000))
    }:undefined
@@ -213,6 +247,7 @@ export function recentEdge(previous,source,entry){
 // probe slots reserved for working streams and newly discovered candidates.
 export function probeDelay(result,solo){
  if(!result)return 0
+ if(result.pending)return 12000
  if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result.reason))return 300000
  if(result.ok)return solo&&result[verified]?15000:30000
  return Math.min(solo&&result.reason==='连接超时'?45000:120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
@@ -308,7 +343,7 @@ function windowFor(lines,current,lookup,now){
  const rank=directory.map(s=>{
   const r=lookup(s)
   const due=r&&now-r.checked>=probeDelay(r,false)
-  const tier=s.url===current?.url?0:r?.ok?1:!r?2:due?3:4
+  const tier=s.url===current?.url?0:r?.ok||r?.pending?1:!r?2:due?3:4
   return {s,tier,time:tier===3?r.checked:0}
  })
  rank.sort((a,b)=>a.tier-b.tier||a.time-b.time)
@@ -335,7 +370,7 @@ async function probe(id,candidates){
  if(old&&(!valid(old)||!lines.some(s=>valid(s)&&retained(s))))delete config[id]
  const active=lines.filter(valid)
  const previous=poolsById.get(id)?.ready||[]
- const pool={allowed:active,ready:previous.filter(x=>active.some(a=>fingerprint(a)===fingerprint(x)))}
+ const pool={allowed:active,ready:previous.filter(x=>x.confirmedAt>Date.now()-90000&&active.some(a=>fingerprint(a)===fingerprint(x)))}
  poolsById.set(id,pool)
  const force=urgent.delete(id)
  const checked=[]
@@ -343,7 +378,7 @@ async function probe(id,candidates){
  const score=s=>{
   if(s.url===old?.url)return -3
   const r=checks.get(id+fingerprint(s))
-  if(r?.ok)return -2
+  if(r?.ok||r?.pending)return -2
   const cooling=health.slow(new URL(s.url).hostname)
   return !r?(cooling?0:-1):r.checked+(cooling?45000:0)
  }
@@ -371,11 +406,11 @@ async function probe(id,candidates){
     return recover(s,last,request,quick?Math.min(3500,normal):normal)
    },!!last||force)
    if(poolsById.get(id)!==pool)return
-   result={...trackProgress(next,result),id,key:s.key,checked:Date.now()}
-   result.failures=result.ok?0:(checks.get(key)?.failures||0)+1
+   result={...qualify(next,result),id,key:s.key,checked:Date.now()}
+   result.failures=result.ok||result.pending?0:(checks.get(key)?.failures||0)+1
    result.avgMs=result.ok?Math.round((checks.get(key)?.avgMs||result.ms)*0.7+result.ms*0.3):checks.get(key)?.avgMs
    result.streak=result.ok?streak+1:0
-   result.penalty=Math.min(6,penalty*0.7+(result.ok?0:2))
+   result.penalty=Math.min(6,penalty*0.7+(result.ok||result.pending?0:2))
    checks.set(key,result)
   }
   checked.push({source:s,result})
@@ -384,13 +419,17 @@ async function probe(id,candidates){
    const replacement=choose(checked.filter(x=>Date.now()-x.result.checked<=4000))
    if(replacement){
     const r=replacement.result
-    config[id]={...replacement.source,[startup]:r[startup],entry:r[verified],variant:r[selectedVariant],preferred:r.preferred,mediaHost:r[delivery]?.host}
+    config[id]={...replacement.source,confirmedAt:r[progress].advanced,[startup]:r[startup],entry:r[verified],variant:r[selectedVariant],preferred:r.preferred,mediaHost:r[delivery]?.host}
     details[id]={state:'fallback',queued,count:active.length,reason:'已自动切换可用线路',checked:r.checked,version:randomUUID()}
    }
   }
+  if(!result.ok&&config[id]&&fingerprint(config[id])===fingerprint(s)){
+   delete config[id]
+   details[id]={state:'checking',count:active.length,reason:result.reason}
+  }
   if(!result.ok)pool.ready=pool.ready.filter(x=>x.url!==s.url)
   if(result.ok&&valid(s)&&!pool.ready.some(x=>x.url===s.url)){
-   const line={...s,[startup]:result[startup],entry:result[verified],variant:result[selectedVariant],preferred:result.preferred}
+   const line={...s,confirmedAt:result[progress].advanced,[startup]:result[startup],entry:result[verified],variant:result[selectedVariant],preferred:result.preferred}
    pool.ready.push(line)
    if(!config[id]){
     config[id]=line
@@ -406,7 +445,7 @@ async function probe(id,candidates){
    const s=x.source
    const fresh=await limited(id,pool,s,()=>measure(s),true)
    if(poolsById.get(id)!==pool)return
-   x.result={...trackProgress(fresh,x.result),id,key:s.key,checked:Date.now()}
+   x.result={...qualify(fresh,x.result),id,key:s.key,checked:Date.now()}
    x.result.streak=x.result.ok?1:0
    checks.set(id+fingerprint(s),x.result)
   }
@@ -415,7 +454,7 @@ async function probe(id,candidates){
  const healthy=checked.filter(x=>x.result.ok&&valid(x.source))
   .sort((a,b)=>Number(b===best)-Number(a===best)||a.source.priority-b.source.priority||routeCost(a.result)-routeCost(b.result))
  pool.ready=uniqueRoutes(healthy)
-  .map(x=>({...x.source,[startup]:x.result[startup],entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
+  .map(x=>({...x.source,confirmedAt:x.result[progress].advanced,[startup]:x.result[startup],entry:x.result[verified],variant:x.result[selectedVariant],preferred:x.result.preferred,mediaHost:x.result[delivery]?.host}))
  const row={queued,state:candidates.length?'expired':'empty',count:active.length,checked:Math.max(0,...checked.map(x=>x.result.checked))||undefined}
  if(best){
   const {source,result}=best
@@ -423,12 +462,13 @@ async function probe(id,candidates){
   Object.assign(row,{state:primaryError?'fallback':'online',ms:result.ms,kbps:result.kbps,reason:primaryError?.result.reason||result.repair,
    version:!force&&config[id]&&fingerprint(config[id])===fingerprint(source)?details[id]?.version||randomUUID():randomUUID()})
   const reserveEdge=recentEdge(old,source,result[verified])
-  config[id]={...source,[startup]:result[startup],entry:result[verified],variant:result[selectedVariant],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
+  config[id]={...source,confirmedAt:result[progress].advanced,[startup]:result[startup],entry:result[verified],variant:result[selectedVariant],preferred:result.preferred,mediaHost:result[delivery]?.host,reserveEdge}
   if(reserveEdge)row.recentEdge=true
  }else if(active.length){
   if(active.some(s=>s.key==='directory'))expedite()
-  row.state='offline'
-  const failure=(checked.find(x=>x.result.needed)||checked[0]).result
+  const verifying=checked.find(x=>x.result.pending)
+  row.state=verifying?'checking':'offline'
+  const failure=(verifying||checked.find(x=>x.result.needed)||checked[0]).result
   row.timeouts=checked.filter(x=>x.result.reason==='连接超时').length
   row.needsGrant=checked.filter(x=>x.result.needed).length
   pool.restricted=checked.every(x=>['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(x.result.reason))
@@ -436,7 +476,7 @@ async function probe(id,candidates){
   if(failure.reason==='连接超时'&&failure.stage)row.reason=failure.stage+'连接超时'
   // Keep a working URL while its provider rotates to an invalid replacement.
   const replacement=active.find(s=>old&&s.key===old.key&&s.url!==old.url&&s.key&&!s.own&&s.key!=='import'&&s.key!=='local'&&subCache.has(s.key))
-  if(replacement&&valid(old)&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await limited(id,pool,old,()=>measure(old)))?.ok){
+  if(replacement&&valid(old)&&old.confirmedAt>Date.now()-90000&&JSON.stringify(replacement.origins)===JSON.stringify(old.origins)&&(await limited(id,pool,old,()=>measure(old)))?.ok){
    if(poolsById.get(id)!==pool)return
    old.until=new Date(Math.min(Date.parse(old.until),Date.parse(replacement.until))).toISOString()
    config[id]=old
