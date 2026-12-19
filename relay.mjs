@@ -304,7 +304,7 @@ export class Window {
   }
   if(add.some(x=>this.target&&Math.round(x.duration)>this.target))throw Error('long segment')
   for(const x of add)checkTarget(scoped,x.url)
-  const tasks=add.map(async x=>{
+  const fetchRow=async x=>{
    const started=performance.now()
    const row={...x,native,baseLevel,scoped,origin:key}
    try{row.data=await download(x,scoped,signal,send)}
@@ -317,21 +317,34 @@ export class Window {
    }
    const ratio=(performance.now()-started)/(1000*x.duration)
    return {...row,hash:mark(row.data),ratio}
-  })
-  const full=Promise.allSettled(tasks)
-  if(!last&&tasks.length>3){
-   // Do not hold the first playable playlist hostage to a slow reserve segment.
-   const early=await Promise.race([full,Promise.allSettled(tasks.slice(0,3))])
-   if(early.length===3&&early.every(x=>x.status==='fulfilled')){
+  }
+  if(!last&&add.length>3){
+   // Prioritize the first 3 playable segments so reserve fetches never
+   // compete for startup bandwidth, then backfill the reserve in background.
+   const headTasks=add.slice(0,3).map(fetchRow)
+   const head=await Promise.allSettled(headTasks)
+   const tailTasks=add.slice(3).map(fetchRow)
+   const full=Promise.allSettled([...headTasks,...tailTasks])
+   if(head.every(x=>x.status==='fulfilled')){
     const ready=await Promise.race([full,wait(60)])
     if(!ready){
-     const first=early.map(x=>x.value)
+     const first=head.map(x=>x.value)
      first.reserve=full
      first.target=Math.max(...add.map(x=>Math.ceil(x.duration)))
      return first
     }
    }
+   const loaded=await full
+   const batch=[]
+   for(const r of loaded){
+    if(r.status==='fulfilled')batch.push(r.value)
+    else if(batch.length)break
+    else if(loaded.at(-1)===r||!/^HTTP (404|410)$/.test(r.reason.message))throw r.reason
+   }
+   return batch
   }
+  const tasks=add.map(fetchRow)
+  const full=Promise.allSettled(tasks)
   const loaded=await full
   // Never lose a whole batch because the newest segment is not ready yet.
   const batch=[]
@@ -439,7 +452,7 @@ export class Window {
    let batch
    if(backup){
     // Hedge a slow request, but give the active feed preference.
-    const other=Promise.race([wait(!this.rows.length?450:this.rows.length<3||this.pace?.stressed?500:1100),first.catch(()=>null)]).then(async completed=>{
+    const other=Promise.race([wait(!this.rows.length?350:this.rows.length<3||this.pace?.stressed?450:1000),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
      // A stalled standby must not consume the entire playback reserve.
      // Stagger requests, give aligned segments priority and stop scheduling

@@ -222,7 +222,7 @@ v.onplaying=()=>{
  if(c&&recent[0]!==id){recent=[id,...recent.filter(x=>x!==id)].slice(0,6);try{localStorage.recent=JSON.stringify(recent)}catch{}render()}
  attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(!nativeHLS&&window.Hls&&Hls.isSupported()){
- hls=new Hls({autoStartLoad:false,liveSyncDurationCount:3,maxBufferLength:35,backBufferLength:15,abrBandWidthFactor:0.8,abrBandWidthUpFactor:0.65});hls.attachMedia(v);hls.loadSource(url)
+ hls=new Hls({autoStartLoad:false,startFragPrefetch:true,liveSyncDurationCount:2,liveMaxLatencyDurationCount:8,maxBufferLength:35,maxMaxBufferLength:60,backBufferLength:15,maxBufferHole:0.5,nudgeMaxRetry:5,fragLoadingMaxRetry:4,fragLoadingRetryDelay:500,abrBandWidthFactor:0.85,abrBandWidthUpFactor:0.75});hls.attachMedia(v);hls.loadSource(url)
  const instance=hls
  captionControls(v,c,instance)
  function chooseQuality(index){

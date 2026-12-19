@@ -10,6 +10,12 @@ const supplements={
  localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u',
  regionalExtra:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u'
 }
+const companions={
+ regional:[
+  'https://raw.githubusercontent.com/YanG-1989/m3u/main/Gather.m3u',
+  'https://raw.githubusercontent.com/YueChan/Live/main/IPTV.m3u'
+ ]
+}
 export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang',regionalExtra:'suxuang 补充目录（仅兼容线路）'}
 const regions=Object.keys(directoryNames)
 const known=new Map([
@@ -97,15 +103,28 @@ export async function discover(get){
    const global=region==='global'
    const url=supplements[region]||(global?'https://iptv-org.github.io/api/streams.json':'https://iptv-org.github.io/iptv/countries/'+region+'.m3u')
    const limit=global?8388608:2097152
-   let body,lastErr
-   for(const target of mirrorUrls(url)){
-    try{body=await get(target,AbortSignal.timeout(15000),limit);break}
-    catch(e){lastErr=e}
+   const fetchOne=async src=>{
+    let text,err
+    for(const target of mirrorUrls(src)){
+     try{text=await get(target,AbortSignal.timeout(15000),limit);break}
+     catch(e){err=e}
+    }
+    if(text===undefined)throw err||Error('catalog')
+    return text
    }
-   if(body===undefined)throw lastErr||Error('catalog')
+   const sources=[url,...(companions[region]||[])]
+   const fetched=await Promise.allSettled(sources.map(fetchOne))
+   const bodies=fetched.filter(r=>r.status==='fulfilled').map(r=>r.value)
+   if(!bodies.length)throw fetched[0]?.reason||Error('catalog')
    const multicast=new Set()
-   const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
-   const stations=['regional','localtv'].includes(region)?scanStations(body):[]
+   const items=[],stations=[]
+   for(const body of bodies){
+    try{
+     const parsed=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
+     items.push(...parsed)
+     if(['regional','localtv'].includes(region))stations.push(...scanStations(body))
+    }catch{}
+   }
    if(!items.length&&!stations.length)throw Error('empty directory')
    cache.set(region,{stations,multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
   }))

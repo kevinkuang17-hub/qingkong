@@ -178,7 +178,7 @@ export async function measure(s,send=request,child=null){
    const direct=i===1&&s.edge===base.href&&base.pathname.startsWith('/163189/')&&!!s.channelEdge
    if(direct)entry={url:base.href,edge:s.edge,expires:listedAt+45000}
    const initial=(!i||direct)&&format==='TS'&&!repair&&body.length<=32768&&!s.own?
-    {body,base:base.href,edge:s.edge,expires:listedAt+Math.min(8000,target*750)}:undefined
+    {body,base:base.href,edge:s.edge,expires:listedAt+Math.min(12000,target*900)}:undefined
    return {ok:true,ms,format,[startup]:initial,[delivery]:endpoint,[progress]:mark,[verified]:entry,repair:repair||(s.edge?'已自动跟随动态节点':undefined),kbps:Math.round(size*8/segMs)}
   }
   throw Error('format')
@@ -219,8 +219,9 @@ function fingerprint(s){return JSON.stringify([s.url,s.origins||[],s.rotation||[
 export function routeCost(result){
  const base=(result.avgMs||result.ms||0)+(result.penalty||0)*1200
  const qualityBonus=result.preferred>=1080?150:result.preferred>=720?80:0
- const speedPenalty=result.kbps>0&&result.kbps<1200?Math.round((1200-result.kbps)*0.5):0
- return Math.max(0,base+speedPenalty-qualityBonus)
+ const speedBonus=result.kbps>=8000?200:result.kbps>=4000?120:0
+ const speedPenalty=result.kbps>0&&result.kbps<1800?Math.round((1800-result.kbps)*0.6):0
+ return Math.max(0,base+speedPenalty-qualityBonus-speedBonus)
 }
 export function uniqueRoutes(lines){
  const playlists=new Set(),segments=new Set()
@@ -247,7 +248,7 @@ export function stableChoice(checked,old,force=false){
   if((best.result.streak||0)<2)return current
   if(current.source.priority===best.source.priority){
    const oldCost=routeCost(current.result),gain=oldCost-routeCost(best.result)
-   if((best.result.streak||0)<3||gain<Math.max(600,oldCost*0.35))return current
+   if((best.result.streak||0)<3||gain<Math.max(350,oldCost*0.3))return current
   }
  }
  return best
