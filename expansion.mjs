@@ -6,28 +6,37 @@ import {external} from './network.mjs'
 
 export const additions=[]
 const path='private/discovered.json',limit=Math.max(8,Math.min(160,Number(process.env.TV_EXPAND_LIMIT)||96))
+const batchLimit=Math.max(4,Math.min(16,Number(process.env.TV_EXPAND_BATCH)||4))
 const byName=new Map()
 const districts=/^(广东|广州|深圳|东莞|珠海|佛山|中山|汕头|江门|惠州|潮州|汕尾|湛江|阳江|茂名|揭阳|肇庆|清远|韶关|梅州|河源|云浮)/
-const sportsOrOverseas=/\b(?:sports?|espn|bein|nba|nfl|mlb|ufc|f1|golf|tennis|eurosport|dazn|news|cnn|bbc|cna|al\s*jazeera|france\s*24|bloomberg|cnbc|sky|fox|abc|nbc|cbs|nhk|kbs|sbs|mbc|arirang|tv5|dw|trt|euronews|cgtn|star\s*sports|now\s*sports|astro|tvb|viutv|hoy|rthk|tdm|phoenix)\b/i
-function station(title){
+const sportsOrOverseas=/\b(?:sports?|espn|bein|nba|nfl|mlb|nhl|ufc|mma|f1|fifa|golf|tennis|eurosport|dazn|red\s*bull|motor|racing|football|soccer|boxing|wwe|cricket|rugby|billiards|fuel\s*tv|outdoor|news|cnn|bbc|cna|al\s*jazeera|france\s*24|bloomberg|cnbc|sky|fox|abc|nbc|cbs|nhk|kbs|sbs|mbc|arirang|tv5|dw|trt|euronews|cgtn|star\s*sports|now\s*sports|astro|tvb|viutv|hoy|rthk|tdm|phoenix)\b/i
+const isSportsName=/体育|赛事|足球|篮球|高尔夫|网球|台球|电竞|sport|espn|bein|nba|nfl|mlb|nhl|ufc|mma|f1|fifa|golf|tennis|eurosport|dazn|red\s*bull|motor|racing|football|soccer|boxing|wwe|cricket|rugby|billiards|fuel\s*tv/i
+function station(title,sportsFeed=false){
  if(['新闻综合','生活资讯','公共频道','电视新闻'].includes(title))return
+ if(/^(?:cctv|央视)-?5(?:\+|plus|体育赛事)(?:体育赛事)?$/i.test(title.replace(/\s+/g,''))){
+  const id='auto'+createHash('sha256').update('cctv5plus').digest('hex').slice(0,16)
+  return [id,'CCTV-5+','CCTV-5+体育赛事',0,'cctv5+ 体育 赛事 央视体育赛事']
+ }
  if(identify(title)||identify(title+'频道'))return
  if(/^[\u4e00-\u9fff]{3,14}$/.test(title)){
-  if(!/^(?:[\u4e00-\u9fff]{2,7})(?:电视台|卫视|新闻综合|经济生活|新闻资讯|文化生活|社会经济|科技教育|公共新闻|都市生活|体育赛事|五星体育|劲爆体育|体育|休闲|赛事|足球|篮球|高尔夫|网球|电竞|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|国际|一套|二套|三套)$/.test(title))return
+  if(!sportsFeed&&!/^(?:[\u4e00-\u9fff]{2,7})(?:电视台|卫视|新闻综合|经济生活|新闻资讯|文化生活|社会经济|科技教育|公共新闻|都市生活|体育赛事|五星体育|劲爆体育|体育|休闲|赛事|足球|篮球|高尔夫|网球|台球|电竞|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|国际|一套|二套|三套)$/.test(title))return
   const group=title.startsWith('香港')?1:title.startsWith('澳门')?2:districts.test(title)?3:title.endsWith('卫视')?4:6
   const id='auto'+createHash('sha256').update(title).digest('hex').slice(0,16)
-  const city=title.match(/^([\u4e00-\u9fff]{2,4}?)(?:电视台|卫视|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|科技|国际|一套|二套|三套|休闲|赛事|足球|篮球|高尔夫|网球|电竞)/)?.[1]
+  const city=title.match(/^([\u4e00-\u9fff]{2,4}?)(?:电视台|卫视|新闻|综合|民生|都市|公共|经济|科教|资讯|生活|文旅|文化|教育|少儿|体育|财经|法治|社会|影视|农村|农业|交通|旅游|纪录|娱乐|文体|综艺|戏剧|戏曲|科技|国际|一套|二套|三套|休闲|赛事|足球|篮球|高尔夫|网球|台球|电竞)/)?.[1]
   const brand=city?(title.endsWith('卫视')?city:title.includes('体育')?city+'体育':city+'电视'):'地方台'
-  return [id,brand,title,group]
+  const extra=sportsFeed||isSportsName.test(title)?'体育 赛事 sport':''
+  return extra?[id,brand,title,group,extra]:[id,brand,title,group]
  }
- if(/^[A-Za-z0-9][A-Za-z0-9 &+.'-]{2,29}$/.test(title)&&sportsOrOverseas.test(title)&&!/test|demo|radio|audio|music|shop|adult|xxx/i.test(title)){
+ if(/^[A-Za-z0-9][A-Za-z0-9 &+.'!-]{2,29}$/.test(title)&&(sportsFeed||sportsOrOverseas.test(title))&&!/test|demo|radio|audio|music|shop|adult|xxx|pluto|samsung|rakuten/i.test(title)){
   const cleanTitle=title.trim().replace(/\s+/g,' ')
   const id='auto'+createHash('sha256').update(cleanTitle.toLowerCase()).digest('hex').slice(0,16)
-  const brand=cleanTitle.split(/\s+/)[0].slice(0,12).toUpperCase()
-  return [id,brand,cleanTitle,5]
+  const shortBrand=cleanTitle.split(/\s+/)[0].slice(0,10).toUpperCase()
+  const sports=sportsFeed||isSportsName.test(cleanTitle)
+  const brand=sports?'体育 · '+shortBrand:shortBrand
+  return [id,brand,cleanTitle,5,sports?'体育 赛事 sport 国际体育':'国际 外语']
  }
 }
-export function scanStations(text){
+export function scanStations(text,sportsFeed=false){
  const rows=[]
  let name
  for(const raw of text.split(/\r?\n/)){
@@ -39,8 +48,8 @@ export function scanStations(text){
    const key=norm(label).replace(/频道$/,'')
    const rawLatin=label.replace(/\s*[\[(（【][^\]\)）】]*[\])）】]\s*/g,' ').replace(/\s+(?:hd|fhd|sd|uhd|4k|1080p|720p|540p|480p|backup|alt)$/i,'').trim()
    const tags=[...line.matchAll(/tvg-(?:id|name)="([^"]+)"/gi)].map(x=>x[1])
-   if(tags.some(t=>identify(t)||/[\u4e00-\u9fff]/.test(t)&&norm(t).replace(/频道$/,'')!==key))continue
-   name=station(key)||(!/[\u4e00-\u9fff]/.test(rawLatin)?station(rawLatin):undefined)
+   if(!sportsFeed&&tags.some(t=>identify(t)||/[\u4e00-\u9fff]/.test(t)&&norm(t).replace(/频道$/,'')!==key))continue
+   name=station(key,sportsFeed)||(!/[\u4e00-\u9fff]/.test(rawLatin)?station(rawLatin,sportsFeed):undefined)
    continue
   }
   if(!line)continue
@@ -66,7 +75,7 @@ export function restoreStations(){
   if(!fs.existsSync(path)||fs.statSync(path).size>8192)return
   const titles=JSON.parse(fs.readFileSync(path,'utf8'))
   if(Array.isArray(titles))for(const title of titles){
-   const row=typeof title==='string'&&station(title)
+   const row=typeof title==='string'&&station(title,true)
    if(row)register(row)
   }
  }catch{console.warn('自动频道缓存读取失败')}
@@ -101,9 +110,9 @@ export function stageStations(rows,matched,verified,now=Date.now(),failed=()=>fa
   const priority=(workingHosts.has(new URL(row.url).hostname)?0:10)+(row.directories.length>1?0:5)
   ranks.set(row.id,Math.min(ranks.get(row.id)??Infinity,priority))
  }
- const rank=c=>ranks.get(c[0])+[3,1,2,4,5,6].indexOf(c[3])
+ const rank=c=>ranks.get(c[0])+(isSportsName.test(c[2]+' '+(c[4]||''))?-20:0)+[0,3,1,2,4,5,6].indexOf(c[3])
  for(const c of waiting.sort((a,b)=>(lastTried.get(a[0])||0)-(lastTried.get(b[0])||0)||rank(a)-rank(b))){
-  if(trying.size>=4||trying.size+additions.length>=limit)break
+  if(trying.size>=batchLimit||trying.size+additions.length>=limit)break
   trying.set(c[0],now);lastTried.set(c[0],now)
  }
  return {pending:[...trying.keys()],dropped,counts:{found:candidates.size,testing:trying.size,added:additions.length,limit}}

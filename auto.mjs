@@ -144,6 +144,12 @@ export async function discover(get){
    const multicast=new Set()
    const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
    const stations=['regional','localtv','regionalExtra','cn','hk','mo','free'].includes(region)?scanStations(body):[]
+   if(region==='free'){
+    try{
+     const sportsBody=await get('https://iptv-org.github.io/iptv/categories/sports.m3u',AbortSignal.timeout(15000),2097152)
+     stations.push(...scanStations(sportsBody,true))
+    }catch{}
+   }
    if(!items.length&&!stations.length)throw Error('empty directory')
    cache.set(region,{stations,multicast,at:Date.now(),items:items.map(x=>({...x,region}))})
   }))
