@@ -221,7 +221,7 @@ function getOnce(value,{signal,headers,own,follow}){
  if(own)return fetch(value,{signal,headers,redirect:'error'})
  const u=external(value)
  const client=u.protocol==='https:'?https:http
- const reqHeaders={...defaultHeaders,...headers}
+ const reqHeaders={...defaultHeaders,Referer:u.origin+'/',...headers}
  return new Promise((resolve,reject)=>{
   client.get(u,{lookup,signal,headers:reqHeaders,agent:agents[u.protocol],autoSelectFamily:true,autoSelectFamilyAttemptTimeout:500},res=>{
    const status=res.statusCode

@@ -11,6 +11,10 @@ const supplements={
  localtv:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u',
  regionalExtra:'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u'
 }
+const backfills=[
+ 'https://raw.githubusercontent.com/Guovin/iptv-api/master/output/result.m3u',
+ 'https://raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u'
+]
 export const directoryNames={cn:'IPTV-org · 内地',hk:'IPTV-org · 香港',mo:'IPTV-org · 澳门',global:'IPTV-org · 全球',free:'Free-TV',regional:'Guovin',localtv:'suxuang',regionalExtra:'suxuang 补充目录（仅兼容线路）'}
 const regions=Object.keys(directoryNames)
 const known=new Map([
@@ -143,6 +147,28 @@ export async function discover(get){
    if(body===undefined)throw lastErr||Error('catalog')
    const multicast=new Set()
    const items=global?globalCatalog(body):catalog(body,!!supplements[region],multicast)
+   if(region==='regional'){
+    const seenUrls=new Set(items.map(x=>x.url.href))
+    const perId=new Map()
+    for(const x of items)perId.set(x.id,(perId.get(x.id)||0)+1)
+    const extraLists=await Promise.allSettled(backfills.map(async src=>{
+     for(const target of mirrorUrls(src)){
+      try{return await get(target,AbortSignal.timeout(12000),2097152)}catch{}
+     }
+     return ''
+    }))
+    for(const r of extraLists){
+     if(r.status!=='fulfilled'||!r.value)continue
+     try{
+      for(const row of catalog(r.value,true,multicast)){
+       if(seenUrls.has(row.url.href)||(perId.get(row.id)||0)>=8)continue
+       seenUrls.add(row.url.href)
+       perId.set(row.id,(perId.get(row.id)||0)+1)
+       items.push(row)
+      }
+     }catch{}
+    }
+   }
    const stations=['regional','localtv','regionalExtra','cn','hk','mo','free'].includes(region)?scanStations(body):[]
    if(region==='free'){
     try{
