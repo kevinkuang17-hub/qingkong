@@ -12,6 +12,7 @@ services:
       TV_EXPAND_LIMIT: "${TV_EXPAND_LIMIT:-}"
       TV_GITHUB_MIRROR: "${TV_GITHUB_MIRROR:-}"
       TV_AUTO_CAPTIONS_ALL: "${TV_AUTO_CAPTIONS_ALL:-}"
+      TV_HD_COMPAT_ONLY: "${TV_HD_COMPAT_ONLY:-}"
     volumes:
       - .:/app:ro
       - ./private:/app/private:rw

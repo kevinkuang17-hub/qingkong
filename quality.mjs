@@ -54,8 +54,10 @@ export async function ladder(row){
      if(codec_name==='h264'&&(!row.baseLevel||height===row.baseLevel.height)){
       levels.set(height,{...levels.get(height),direct:true,origin:row.origin})
      }
-     for(const h of sizes)if(h<height&&!levels.has(h)){
-      levels.set(h,{height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h]})
+     if(process.env.TV_HD_COMPAT_ONLY!=='1'){
+      for(const h of sizes)if(h<height&&!levels.has(h)){
+       levels.set(h,{height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h]})
+      }
      }
     }
    }
