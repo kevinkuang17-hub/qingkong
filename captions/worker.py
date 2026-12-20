@@ -10,12 +10,12 @@ from faster_whisper import WhisperModel
 
 root = os.getenv("MODELS", "/models") + "/"
 whisper_dir = root + "whisper-multi" if os.path.isfile(root + "whisper-multi/model.bin") else root + "whisper"
-whisper = WhisperModel(whisper_dir, device="cpu", compute_type="int8", cpu_threads=2)
+whisper = WhisperModel(whisper_dir, device="cpu", compute_type="int8", cpu_threads=2, num_workers=2)
 multilingual = bool(getattr(whisper.model, "is_multilingual", False))
 pair = root + "translate-en_zh-1_9/"
 tokenizer = sentencepiece.SentencePieceProcessor(model_file=pair + "sentencepiece.model")
 translator = ctranslate2.Translator(pair + "model", device="cpu", compute_type="int8", intra_threads=2)
-slots = threading.BoundedSemaphore(1)
+slots = threading.BoundedSemaphore(2)
 vtt_slots = threading.BoundedSemaphore(2)
 
 def chinese(text):
@@ -146,21 +146,31 @@ def speech(raw):
                 break
     if not audio or pts is None:
         return {}
-    opts = dict(beam_size=1, condition_on_previous_text=False, temperature=0, word_timestamps=False, no_repeat_ngram_size=5, max_new_tokens=100)
+    arr = np.concatenate(audio)
+    opts = dict(beam_size=1, condition_on_previous_text=False, temperature=(0.0, 0.2), word_timestamps=False, no_repeat_ngram_size=5, max_new_tokens=100)
     if multilingual:
-        segments, info = whisper.transcribe(np.concatenate(audio), task="translate", **opts)
-        if getattr(info, "language", None) == "zh" and getattr(info, "language_probability", 0) >= 0.6:
+        segments, info = whisper.transcribe(arr, task="translate", **opts)
+        lang = getattr(info, "language", "en")
+        prob = getattr(info, "language_probability", 0)
+        if lang == "zh" and prob >= 0.75:
             return {"pts": pts % (1 << 33), "cues": [], "lang": "zh"}
+        seg_list = list(segments)
+        if not seg_list and lang == "en":
+            segments, info = whisper.transcribe(arr, language="en", task="transcribe", **opts)
+            seg_list = list(segments)
     else:
-        segments, info = whisper.transcribe(np.concatenate(audio), language="en", **opts)
+        segments, info = whisper.transcribe(arr, language="en", **opts)
+        lang = "en"
+        seg_list = list(segments)
     cues = []
-    for segment in segments:
-        if not segment.text.strip() or segment.no_speech_prob > 0.65:
+    for segment in seg_list:
+        text = segment.text.strip()
+        if not text or segment.no_speech_prob > 0.85:
             continue
-        zh = chinese(segment.text)
+        zh = chinese(text)
         if zh:
             cues.append([segment.start, segment.end, zh])
-    return {"pts": pts % (1 << 33), "cues": cues, "lang": getattr(info, "language", "en")}
+    return {"pts": pts % (1 << 33), "cues": cues, "lang": lang}
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):

@@ -603,7 +603,7 @@ export async function bufferPart(path,pools,allow,r,range){
   return sendTS(r,data,range)
  }
  if(!part.sub)return r.writeHead(404).end()
- const text=await Promise.race([part.sub,wait(8500).then(()=>'WEBVTT\n\n')])
+ const text=await Promise.race([part.sub,wait(11500).then(()=>'WEBVTT\n\n')])
  if(!allowed(pools.get(part.id),part.origin))return r.writeHead(404).end()
  r.setHeader('Content-Type','text/vtt; charset=utf-8')
  r.end(text||'WEBVTT\n\n')
