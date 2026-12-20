@@ -420,7 +420,7 @@ export class Window {
   const lines=['#EXTM3U','#EXT-X-VERSION:6','#EXT-X-TARGETDURATION:'+this.target,
    '#EXT-X-MEDIA-SEQUENCE:'+rows[0].number,'#EXT-X-DISCONTINUITY-SEQUENCE:'+skipped]
   const seconds=rows.reduce((n,x)=>n+x.duration,0)
-  if(seconds>0)lines.push('#EXT-X-START:TIME-OFFSET=-'+Math.min(10,Math.max(4,seconds-2)).toFixed(3))
+  if(seconds>0)lines.push('#EXT-X-START:TIME-OFFSET=-'+Math.min(15,Math.max(6,seconds-2)).toFixed(3))
   for(const row of rows){
    if(row.disc)lines.push('#EXT-X-DISCONTINUITY')
    lines.push('#EXTINF:'+row.duration.toFixed(3)+',','/buffer/'+row.key+(sub?'.vtt':(height?'/'+height:'')+'.ts'))
@@ -429,7 +429,7 @@ export class Window {
  }
  async update(sources,valid,send=request){
   if(this.loading)return this.loading
-  if(Date.now()-this.lastCheck<1300)return
+  if(Date.now()-this.lastCheck<900)return
   this.loading=(async()=>{
    const current=this.rows.at(-1)?.origin
    const order=[...sources].sort((a,b)=>Number(fingerprint(b)===current)-Number(fingerprint(a)===current))
@@ -441,7 +441,7 @@ export class Window {
    const backup=standbys[0]
    if(!primary)throw Error('offline')
    this.single=!backup
-   if(backup&&Date.now()-(this.lastWarm||0)>=Math.max(2000,this.target*500)){
+   if(backup&&Date.now()-(this.lastWarm||0)>=Math.max(1500,this.target*350)){
     this.lastWarm=Date.now()
     this.warm(backup,send).catch(()=>{})
    }
@@ -459,7 +459,7 @@ export class Window {
    let batch
    if(backup){
     // Hedge a slow request, but give the active feed preference.
-    const other=Promise.race([wait(!this.rows.length?200:this.rows.length<3||this.pace?.stressed?400:950),first.catch(()=>null)]).then(async completed=>{
+    const other=Promise.race([wait(!this.rows.length?200:this.rows.length<3||this.pace?.stressed?350:900),first.catch(()=>null)]).then(async completed=>{
      if(completed)return completed
      // A stalled standby must not consume the entire playback reserve.
      // Stagger requests, give aligned segments priority and stop scheduling
@@ -629,10 +629,10 @@ export async function relay(id,mode,active,pools,height=0){
  if(active)win.active=active
  if(pool?.restricted&&Date.now()-win.updated>=35000+(win.hold||0)){discard(win);return}
  if(!win.timer)win.timer=setInterval(()=>{
-  if(Date.now()-win.touched<25000&&!win.loading&&Date.now()-win.updated>=Math.max(1500,win.target*450)){
+  if(Date.now()-win.touched<30000&&!win.loading&&Date.now()-win.updated>=Math.max(1200,win.target*300)){
    refresh()?.catch(()=>{})
   }
- },2000).unref()
+ },1000).unref()
  try{
   const work=refresh()
   // A slow upstream must not block HLS clients from reading the reserve.

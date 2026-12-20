@@ -67,7 +67,7 @@ export function master(id,levels,translate,force=false){
  if(levels.length<2&&!translate&&!force)return
  const lines=['#EXTM3U','#EXT-X-VERSION:6']
  if(translate)lines.push('#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="zh",NAME="简体中文 · 自动翻译",LANGUAGE="zh-Hans",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI="/sub/'+id+'.m3u8"')
- const fast=levels.find(l=>l.direct&&l.height<=720&&l.bandwidth<=3500000)
+ const fast=levels.find(l=>l.direct&&l.height<=1080&&l.bandwidth<=6500000)
  const ordered=fast?[fast,...levels.filter(l=>l!==fast)]:levels
  for(const l of levels.length>(force?0:1)?ordered:[{bandwidth:5000000}]){
   lines.push('#EXT-X-STREAM-INF:BANDWIDTH='+l.bandwidth+(l.height?',RESOLUTION='+l.width+'x'+l.height:'')+(translate?',SUBTITLES="zh"':''),

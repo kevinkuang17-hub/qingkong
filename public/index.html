@@ -238,7 +238,7 @@ v.onplaying=()=>{
  if(c&&recent[0]!==id){recent=[id,...recent.filter(x=>x!==id)].slice(0,6);try{localStorage.recent=JSON.stringify(recent)}catch{}render()}
  attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(!nativeHLS&&window.Hls&&Hls.isSupported()){
- hls=new Hls({autoStartLoad:false,enableWorker:true,startFragPrefetch:true,liveSyncDurationCount:2,liveMaxLatencyDurationCount:8,maxBufferLength:35,maxMaxBufferLength:60,backBufferLength:10,maxBufferHole:0.5,maxStarvationDelay:2,maxLoadingDelay:2,nudgeMaxRetry:5,fragLoadingMaxRetry:4,fragLoadingRetryDelay:500,abrBandWidthFactor:0.85,abrBandWidthUpFactor:0.75});hls.attachMedia(v);hls.loadSource(url)
+ hls=new Hls({autoStartLoad:false,enableWorker:true,startFragPrefetch:true,liveSyncDurationCount:3,liveMaxLatencyDurationCount:10,maxBufferLength:45,maxMaxBufferLength:90,backBufferLength:15,highBufferWatchdogPeriod:2,maxBufferHole:0.8,nudgeOffset:0.2,nudgeMaxRetry:8,maxStarvationDelay:2,maxLoadingDelay:2,fragLoadingMaxRetry:6,fragLoadingRetryDelay:400,abrBandWidthFactor:0.75,abrBandWidthUpFactor:0.55});hls.attachMedia(v);hls.loadSource(url)
  const instance=hls
  captionControls(v,c,instance)
  function chooseQuality(index){
@@ -254,7 +254,7 @@ if(!nativeHLS&&window.Hls&&Hls.isSupported()){
   const limited=connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType)
   if(saved>=0)instance.startLevel=saved
   else if(limited&&levels.length>1)instance.startLevel=0
-  else if(!resume&&first?.height&&first.height<=720&&first.bitrate<=3500000&&
+  else if(!resume&&first?.height&&first.height<=1080&&first.bitrate<=6500000&&
     (!connection?.downlink||connection.downlink*800000>=first.bitrate))instance.startLevel=instance.firstLevel
   instance.startLoad()
   if(levels.length<2){
