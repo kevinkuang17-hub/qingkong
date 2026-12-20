@@ -10,7 +10,7 @@ import {baseURL,directory,m3u,groups,channels} from './directory.mjs'
 import {feedPath} from './feeds.mjs'
 import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
-import {captionStatus,relay,continuous,bufferPart,reserve} from './relay.mjs'
+import {captionStatus,relay,continuous,bufferPart,reserve,supportsCaptions,registerAudioSub,audioSubManifest} from './relay.mjs'
 import {published,config,status,startMonitor,retryOffline,report,fail,poolsById,saveOrder} from "./monitor.mjs"
 import {releases,webRelease} from './releases.mjs'
 import {appleProject,signedProfile,webClip} from './ios.mjs'
@@ -166,7 +166,12 @@ const web=http.createServer(async(q,r)=>{
   const mode=path.split('/')[1]
   const manifest=await relay(id,mode,source,poolsById,Number(match[2]||0))
   if(manifest){r.setHeader('Content-Type',types.m3u8);return r.end(manifest)}
-  if(mode==='sub'||!source)return r.writeHead(404).end()
+  if(mode==='sub'){
+   const sub=await audioSubManifest(id,poolsById)
+   if(sub){r.setHeader('Content-Type',types.m3u8);return r.end(sub)}
+   return r.writeHead(404).end()
+  }
+  if(!source)return r.writeHead(404).end()
  }
  const root=playlist(id),url=item?.url||root
  const scoped=item?.edge?{...source,edge:item.edge}:source
@@ -213,7 +218,20 @@ const web=http.createServer(async(q,r)=>{
  if(!permitted(policy,next)||config[id]&&config[id].url!==source.url)throw Error()
  return register(id,next,policy.edge)
  }
- const out=body.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+local(ref)+'"'):line.trim()?local(line.trim()):'').join('\n')
+ let out=body.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+local(ref)+'"'):line.trim()?local(line.trim()):'').join('\n')
+ if(match&&id!=='demo'&&body.includes('#EXT-X-STREAM-INF:')&&!body.includes('TYPE=SUBTITLES')&&supportsCaptions(id)&&fs.existsSync('private/captions.enabled')){
+  const audioRef=body.match(/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="([^"]+)"/)?.[1]||body.split(/\r?\n/).map(x=>x.trim()).find(x=>x&&!x.startsWith('#'))
+  if(audioRef){
+   try{
+    const audioUrl=new URL(audioRef,base)
+    if(permitted(policy,audioUrl)){
+     registerAudioSub(id,audioUrl,policy)
+     const subLine='#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="zh",NAME="简体中文 · 自动翻译",LANGUAGE="zh-Hans",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI="/sub/'+id+'.m3u8"'
+     out=out.replace('#EXTM3U','#EXTM3U\n'+subLine).replace(/^#EXT-X-STREAM-INF:([^\r\n]+)/gm,(m,a)=>a.includes('SUBTITLES=')?m:m+',SUBTITLES="zh"')
+    }
+   }catch{}
+  }
+ }
  r.setHeader('content-type',types.m3u8);return r.end(out)
  }
  r.setHeader('content-type',/^(video|audio)\//i.test(type)?type:'application/octet-stream')

@@ -6,7 +6,8 @@ import {stationPlaylist,request,checkTarget,readText} from './network.mjs'
 import {channels,groupOf} from './directory.mjs'
 
 const translateAll=process.env.TV_AUTO_CAPTIONS_ALL==='1'
-const supportsCaptions=id=>translateAll||groupOf.get(id)===5
+export const supportsCaptions=id=>translateAll||groupOf.get(id)===5
+const audioSubs=new Map()
 const sessions=new Map(),parts=new Map(),cool=new Map()
 const MAX_WINDOWS=Math.max(2,Math.min(24,Number(process.env.TV_MAX_WINDOWS)||8))
 const MB=1024*1024
@@ -538,8 +539,93 @@ function discard(win){
 }
 setInterval(()=>{
  for(const win of sessions.values())if(!win.loading&&Date.now()-win.touched>60000)discard(win)
+ for(const [id,sub] of audioSubs)if(Date.now()-sub.touched>60000){
+  for(const row of sub.rows.values())parts.delete(row.key)
+  audioSubs.delete(id)
+ }
  for(const [id,until] of cool)if(until<Date.now())cool.delete(id)
 },10000).unref()
+export function registerAudioSub(id,url,source){
+ const existing=audioSubs.get(id)
+ if(existing&&existing.url===url.href&&fingerprint(existing.source)===fingerprint(source)){
+  existing.touched=Date.now();return
+ }
+ if(existing)for(const row of existing.rows.values())parts.delete(row.key)
+ audioSubs.set(id,{url:url.href,source,rows:new Map(),mapCache:new Map(),touched:Date.now()})
+}
+export async function audioSubManifest(id,pools,send=request){
+ const sub=audioSubs.get(id)
+ if(!sub||!fs.existsSync('private/captions.enabled'))return
+ const originKey=fingerprint(sub.source)
+ if(!allowed(pools.get(id),originKey))return
+ sub.touched=Date.now()
+ try{
+  const signal=AbortSignal.timeout(5000)
+  const target=new URL(sub.url)
+  checkTarget(sub.source,target)
+  const res=await send(target,{source:sub.source,own:sub.source.own,signal})
+  if(!res.ok)return
+  const base=new URL(res.url||target)
+  const body=(await readText(res)).trim()
+  if(!body.startsWith('#EXTM3U'))return
+  const seq=Number(body.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/)?.[1]||0)
+  const targetDur=Number(body.match(/#EXT-X-TARGETDURATION:(\d+)/)?.[1]||6)
+  const mapUri=body.match(/#EXT-X-MAP:[^\n]*URI="([^"]+)"/)?.[1]
+  let initBytes=null
+  if(mapUri){
+   const mapUrl=new URL(mapUri,base)
+   if(sub.mapCache.has(mapUrl.href))initBytes=sub.mapCache.get(mapUrl.href)
+   else{
+    checkTarget(sub.source,mapUrl)
+    const mr=await send(mapUrl,{source:sub.source,own:sub.source.own,signal})
+    if(mr.ok){
+     const chunks=[];for await(const c of mr.body)chunks.push(c)
+     initBytes=Buffer.concat(chunks)
+     if(sub.mapCache.size>4)sub.mapCache.clear()
+     sub.mapCache.set(mapUrl.href,initBytes)
+    }
+   }
+  }
+  const items=[];let dur=0
+  for(const line of body.split(/\r?\n/).map(x=>x.trim())){
+   if(line.startsWith('#EXTINF:'))dur=parseFloat(line.slice(8))
+   else if(line&&!line.startsWith('#')&&dur>0){
+    items.push({url:new URL(line,base),duration:dur})
+    dur=0
+   }
+  }
+  const tail=items.slice(-5)
+  if(!tail.length)return
+  const startSeq=seq+Math.max(0,items.length-tail.length)
+  for(const item of tail){
+   if(sub.rows.has(item.url.href))continue
+   const row={id,origin:originKey,duration:item.duration,key:randomUUID()}
+   sub.rows.set(item.url.href,row)
+   parts.set(row.key,row)
+   row.sub=(async()=>{
+    checkTarget(sub.source,item.url)
+    const sr=await send(item.url,{source:sub.source,own:sub.source.own,signal:AbortSignal.timeout(6000)})
+    if(!sr.ok)return 'WEBVTT\n\n'
+    const chunks=[];let n=0
+    for await(const c of sr.body){n+=c.length;if(n>6*MB)throw Error();chunks.push(c)}
+    const media=Buffer.concat(chunks)
+    row.data=initBytes?Buffer.concat([initBytes,media]):media
+    return await caption(row)
+   })().catch(()=>'WEBVTT\n\n')
+   while(sub.rows.size>12){
+    const firstKey=sub.rows.keys().next().value
+    parts.delete(sub.rows.get(firstKey).key)
+    sub.rows.delete(firstKey)
+   }
+  }
+  const lines=['#EXTM3U','#EXT-X-VERSION:6','#EXT-X-TARGETDURATION:'+Math.max(4,Math.ceil(targetDur)),'#EXT-X-MEDIA-SEQUENCE:'+startSeq]
+  for(const item of tail){
+   const row=sub.rows.get(item.url.href)
+   lines.push('#EXTINF:'+item.duration.toFixed(3)+',','/buffer/'+row.key+'.vtt')
+  }
+  return lines.join('\n')+'\n'
+ }catch{return}
+}
 export function continuous(id,pools){
  const win=sessions.get(id)
  return !!win?.rows.length&&Date.now()-win.updated<35000+(win.hold||0)&&win.rows.every(row=>allowed(pools.get(id),row.origin))

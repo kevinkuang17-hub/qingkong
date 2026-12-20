@@ -177,14 +177,17 @@ function poster(){
  document.querySelectorAll('article.current').forEach(x=>x.classList.remove('current'))
 }
 function norm(v){return v.toLowerCase().replace(/央视|央視/g,'cctv').replace(/[\s-]/g,'').replace(/[臺視門澳資訊電]/g,x=>({'臺':'台','視':'视','門':'门','澳':'澳','資':'资','訊':'讯','電':'电'})[x])}
+const sportsIds=new Set(['cctv5','cctv16','gdsports','gzsport','tdmsports'])
+const isSportsChannel=c=>sportsIds.has(c[0])||/体育|赛事|足球|篮球|高尔夫|网球|台球|电竞|\b(?:sports?|espn|bein|nba|nfl|mlb|nhl|ufc|mma|f1|fifa|golf|tennis|eurosport|dazn|red\s*bull|motor|racing|football|soccer|boxing|wwe|cricket|rugby|billiards|fuel\s*tv)\b/i.test(c[1]+' '+c[2]+' '+(c[4]||''))
+const SPORTS_TAB=-1
 function render(){
  refreshRail()
  const term=norm($('input').value)
- const order=[groups.length-2,...groups.slice(0,-2).map((_,i)=>i),groups.length-1]
+ const order=[groups.length-2,SPORTS_TAB,...groups.slice(0,-2).map((_,i)=>i),groups.length-1]
  const left=$('nav').scrollLeft
- $('nav').innerHTML=order.map(i=>'<button data-i="'+i+'" class="'+(!term&&tab===i?'active':'')+'">'+groups[i]+'</button>').join('')
+ $('nav').innerHTML=order.map(i=>'<button data-i="'+i+'" class="'+(!term&&tab===i?'active':'')+'">'+(i===SPORTS_TAB?'体育赛事':groups[i])+'</button>').join('')
  $('nav').scrollLeft=left
- const all=channels.filter(c=>term?norm(c[0]+c[1]+brand(c)+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||tab===c[3]||tab===groups.length-1&&fav.includes(c[0]))
+ const all=channels.filter(c=>term?norm(c[0]+c[1]+brand(c)+c[2]+(c[4]||'')+groups[c[3]]).includes(term):tab===groups.length-2||(tab===SPORTS_TAB?isSportsChannel(c):tab===c[3]||tab===groups.length-1&&fav.includes(c[0])))
  const available=all.filter(c=>live.includes(c[0]))
  const open=all.filter(availability)
  const list=(liveOnly&&live.length?available:open).slice().sort((a,b)=>Number(live.includes(b[0]))-Number(live.includes(a[0])))

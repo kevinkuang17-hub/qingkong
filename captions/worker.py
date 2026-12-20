@@ -131,21 +131,29 @@ def translate(raw, ticker=False):
     return result
 
 
+def open_audio(raw):
+    if len(raw) > 376 and raw[0] == 71 and raw[188] == 71 and raw[376] == 71:
+        return av.open(io.BytesIO(raw), format="mpegts", options={"protocol_whitelist": "pipe"})
+    return av.open(io.BytesIO(raw))
+
+
 def speech(raw):
     audio, pts = [], None
-    with av.open(io.BytesIO(raw), format="mpegts", options={"protocol_whitelist": "pipe"}) as container:
+    with open_audio(raw) as container:
         converter = av.AudioResampler(format="flt", layout="mono", rate=16000)
         samples = 0
         for frame in container.decode(audio=0):
-            if pts is None and frame.pts is not None:
+            if pts is None and frame.pts is not None and frame.time_base is not None:
                 pts = round(frame.pts * frame.time_base * 90000)
             for part in converter.resample(frame):
                 audio.append(part.to_ndarray().flatten())
                 samples += part.samples
             if samples > 320000:
                 break
-    if not audio or pts is None:
+    if not audio:
         return {}
+    if pts is None:
+        pts = 0
     arr = np.concatenate(audio)
     opts = dict(beam_size=1, condition_on_previous_text=False, temperature=(0.0, 0.2), word_timestamps=False, no_repeat_ngram_size=5, max_new_tokens=100)
     if multilingual:
