@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/logo.svg"><link rel="apple-touch-icon" href="/touch.png"><link rel="preload" href="/channels.js" as="script"><link rel="preload" href="/hls.js" as="script"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#090e16"><script>const initialStatus=fetch("/api/status?compact=1",{cache:"no-store",signal:AbortSignal.timeout?.(8000)}).catch(()=>null)</script><title>晴空电视 · 频道大厅</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/logo.svg"><link rel="apple-touch-icon" href="/touch.png"><link rel="preload" href="/channels.js" as="script"><link rel="preload" href="/hls.js" as="script"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#090e16"><script>const initialStatus=fetch("/api/status?compact=1",{cache:"no-store",signal:AbortSignal.timeout?.(10000)}).catch(()=>null)</script><title>晴空电视 · 频道大厅</title><script defer src="/credits.js"></script>
 <style>
 :root{color-scheme:dark;--lime:#aff26b;--muted:#99a9bd;--panel:#131c29;--line:#233043}
 *{box-sizing:border-box}body{background:#090e16;color:#f5f8fe;margin:0;font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}header,main{width:min(1220px,92%);margin:auto}header,.brand,.row,.controls,footer,.tools,.tabs,.action,.quick button,.quick h3,.badge,.section-title{display:flex;align-items:center;gap:12px}header{height:82px;gap:22px}.brand{font-size:22px;font-weight:800;letter-spacing:1px;white-space:nowrap}.brand i{display:grid;place-items:center;background:var(--lime);color:#111d17;width:37px;height:32px;border-radius:10px;font-style:normal;font-size:16px}
@@ -60,13 +60,14 @@ video::cue{font-family:system-ui,sans-serif;color:white;background:rgba(4,12,24,
 .loading-mask[hidden]{display:none}
 .spin{width:18px;height:18px;border:2.5px solid rgba(175,242,107,.28);border-top-color:var(--lime);border-radius:50%;animation:qkspin .8s linear infinite;flex:none}
 @keyframes qkspin{to{transform:rotate(360deg)}}
+.qk-credit{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:10px 0 24px;color:var(--muted);font-size:12px}.qk-credit b{font-weight:600;color:#cbd6e6}.qk-credit em{font-style:normal;opacity:.85}
 </style>
 <header><div class="brand"><img src="/logo.svg" width="36" height="36" alt="">晴空电视</div><input aria-label="搜索频道" placeholder="搜索频道、台号或地区" type="search"><a href="/apps">⇩ 下载客户端</a><button id="account">登录</button></header>
 <form id="signin" hidden><strong>观看账号</strong><small>此设备将保持登录。使用公共电视后请退出。</small><a href="/pair" class="pair-link">▦　手机扫码登录</a><input name="username" placeholder="用户名" autocomplete="username" required><input name="password" type="password" autocomplete="current-password" placeholder="密码" required><button class="main">登录观看</button><small id="notice" role="alert"></small></form>
 <main>
-<div class="stage"><section class="hero"></section><aside class="quick"><h3>快速换台<small>频道快捷栏</small></h3><div id="rail"></div></aside></div>
+<div class="stage"><section class="hero"><div class="poster"><div class="badge"><i></i>晴空电视</div><h1>正在进入频道大厅</h1><p>正在同步最新直播线路…</p></div></section><aside class="quick"><h3>快速换台<small>频道快捷栏</small></h3><div id="rail"><p>正在加载…</p></div></aside></div>
 <div class="section-title"><h2>频道大厅<small id="count"></small></h2><div class="tools"><label class="hide-off"><input type="checkbox" id="liveOnly" checked>仅看可播</label><button id="refresh" aria-label="刷新频道">↻ 刷新</button></div></div>
-<nav class="tabs" aria-label="频道分类"></nav><div id="grid"></div>
+<nav class="tabs" aria-label="频道分类"></nav><div id="grid"><p>正在加载频道…</p></div>
 <footer><span id="status" role="status">正在读取频道状态…</span><button id="test">▷ 高清播放测试</button></footer><div class="qk-credit qk-live"><span>© 晴空电视</span><b>Web</b><em>节目及台标版权归各自权利人所有</em></div></main>
 <script src="/channels.js"></script><script async src="/hls.js" id="engine" onerror="this.dataset.failed=1"></script><script>
 const $=s=>document.querySelector(s),hero=$('.hero')
@@ -234,14 +235,14 @@ function reconnect(){
 }
 v.onerror=reconnect
 if(c)v.onended=reconnect
-v.onwaiting=()=>{setLoading(true,'正在缓冲加载…');clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},10000)}
+v.onwaiting=()=>{setLoading(true,'正在缓冲加载…');clearTimeout(watchdog);watchdog=setTimeout(()=>{if(!v.paused&&v.readyState<3)reconnect()},22000)}
 v.onpause=()=>{clearTimeout(watchdog);setLoading(false)}
 v.onplaying=()=>{
  setLoading(false)
  if(c&&recent[0]!==id){recent=[id,...recent.filter(x=>x!==id)].slice(0,6);try{localStorage.recent=JSON.stringify(recent)}catch{}render()}
  attempts=0;clearTimeout(watchdog);clearTimeout(reconnectTimer);reconnectTimer=null;m.textContent=v.videoHeight+'p'}
 if(!nativeHLS&&window.Hls&&Hls.isSupported()){
- hls=new Hls({autoStartLoad:false,enableWorker:true,startFragPrefetch:true,liveSyncDurationCount:3,liveMaxLatencyDurationCount:10,maxBufferLength:45,maxMaxBufferLength:90,backBufferLength:15,highBufferWatchdogPeriod:2,maxBufferHole:0.8,nudgeOffset:0.2,nudgeMaxRetry:8,maxStarvationDelay:2,maxLoadingDelay:2,fragLoadingMaxRetry:6,fragLoadingRetryDelay:400,abrBandWidthFactor:0.75,abrBandWidthUpFactor:0.55});hls.attachMedia(v);hls.loadSource(url)
+ hls=new Hls({autoStartLoad:false,enableWorker:true,startFragPrefetch:true,liveSyncDurationCount:3,liveMaxLatencyDurationCount:10,maxBufferLength:45,maxMaxBufferLength:90,backBufferLength:15,highBufferWatchdogPeriod:2,maxBufferHole:0.8,nudgeOffset:0.2,nudgeMaxRetry:8,maxStarvationDelay:3,maxLoadingDelay:3,fragLoadingTimeOut:20000,fragLoadingMaxRetry:6,fragLoadingRetryDelay:500,abrBandWidthFactor:0.75,abrBandWidthUpFactor:0.55});hls.attachMedia(v);hls.loadSource(url)
  const instance=hls
  captionControls(v,c,instance)
  function chooseQuality(index){
@@ -254,9 +255,13 @@ if(!nativeHLS&&window.Hls&&Hls.isSupported()){
   const saved=levels.findIndex(x=>x.height===preferredHeight&&preferredHeight>0)
   const connection=navigator.connection
   const first=levels[instance.firstLevel]
-  const limited=connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType)
+  const cellular=connection?.type==='cellular'||(connection?.downlink&&connection.downlink<5)
+  const limited=connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType)||cellular
   if(saved>=0)instance.startLevel=saved
-  else if(limited&&levels.length>1)instance.startLevel=0
+  else if(limited&&levels.length>1){
+   const low=levels.findIndex(x=>x.height&&x.height<=540)
+   instance.startLevel=low>=0?low:0
+  }
   else if(!resume&&first?.height&&first.height<=1080&&first.bitrate<=6500000&&
     (!connection?.downlink||connection.downlink*800000>=first.bitrate))instance.startLevel=instance.firstLevel
   instance.startLoad()
@@ -328,9 +333,10 @@ async function refresh(){
  $('#refresh').disabled=true
  try{
   const first=opening;opening=false
-  const response=first?await initialStatus:await fetch('/api/status?compact=1',{cache:'no-store',signal:AbortSignal.timeout?.(8000)})
+  const response=first?await initialStatus:await fetch('/api/status?compact=1',{cache:'no-store',signal:AbortSignal.timeout?.(10000)})
   const data=await response.json()
   if(!response.ok||!Array.isArray(data.channels))throw Error()
+  try{localStorage.qk_snap=JSON.stringify({at:Date.now(),data})}catch{}
   serverWarming=!!data.warming
   if(typeof data.viewer==='string'){
    account=data.viewer
@@ -353,7 +359,7 @@ async function refresh(){
     // Keep playing through upgrades or brief rechecks; only reload when playback stalls or recovers.
     const moved=player.currentTime!==lastPosition
     if(moved||player.paused){lastPosition=player.currentTime;lastAdvance=Date.now()}
-    const stalled=!player.paused&&!moved&&Date.now()-lastAdvance>=12000
+    const stalled=!player.paused&&!moved&&Date.now()-lastAdvance>=25000
     const recovered=live.includes(playing)&&(!['online','fallback'].includes(before?.state)||item?.version!==before?.version||!!reconnectTimer)
     if((live.includes(playing)||item?.continuous)&&(stalled||recovered&&(player.error||player.ended||reconnectTimer||!moved&&player.readyState<3))){
      play(playing,true)
@@ -395,6 +401,16 @@ async function session(body){
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#signin').hidden=true})
 $('#account').onclick=()=>account?session({logout:true}):$('#signin').hidden=!$('#signin').hidden
 $('#signin').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);session({name:f.get('username'),password:f.get('password')})}
+try{
+ const cached=JSON.parse(localStorage.qk_snap||'null')
+ if(cached&&Date.now()-cached.at<3600000&&Array.isArray(cached.data?.channels)){
+  for(const c of cached.data.additions||[])if(!channels.some(x=>x[0]===c[0]))channels.push(c)
+  health=Object.fromEntries(cached.data.channels.map(item=>[item.id,item]))
+  live=channels.map(c=>c[0]).filter(id=>['online','fallback'].includes(health[id]?.state))
+  if(typeof cached.data.viewer==='string'){account=cached.data.viewer;$('#account').textContent=account?account+' · 退出':'登录'}
+  state='ready'
+ }
+}catch{}
 poster();render();refresh()
 setInterval(()=>{if(!document.hidden||playing)refresh()},5000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

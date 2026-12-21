@@ -654,6 +654,7 @@ async function loadNative(row,level,send=request){
 }
 export function sendTS(r,data,range){
  r.setHeader('Content-Type','video/mp2t')
+ r.setHeader('Cache-Control','private, max-age=30')
  r.setHeader('Accept-Ranges','bytes')
  const m=range?.match(/^bytes=(\d+)-(\d*)$/)
  if(m){

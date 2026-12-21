@@ -58,6 +58,8 @@ export async function ladder(row){
       for(const h of sizes)if(h<height&&!levels.has(h)){
        levels.set(h,{height:h,width:2*Math.round(width*h/height/2),bandwidth:rates[h]})
       }
+     }else if(height>=1080&&!levels.has(540)){
+      levels.set(540,{height:540,width:2*Math.round(width*540/height/2),bandwidth:rates[540]})
      }
     }
    }
