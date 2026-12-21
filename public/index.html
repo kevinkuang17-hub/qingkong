@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/logo.svg"><link rel="apple-touch-icon" href="/touch.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#090e16"><script>const initialStatus=fetch("/api/status?compact=1",{cache:"no-store",signal:AbortSignal.timeout?.(8000)}).catch(()=>null)</script><title>晴空电视 · 频道大厅</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/logo.svg"><link rel="apple-touch-icon" href="/touch.png"><link rel="preload" href="/channels.js" as="script"><link rel="preload" href="/hls.js" as="script"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#090e16"><script>const initialStatus=fetch("/api/status?compact=1",{cache:"no-store",signal:AbortSignal.timeout?.(8000)}).catch(()=>null)</script><title>晴空电视 · 频道大厅</title><link rel="stylesheet" href="/credits.css"><script defer src="/credits.js"></script>
 <style>
 :root{color-scheme:dark;--lime:#aff26b;--muted:#99a9bd;--panel:#131c29;--line:#233043}
 *{box-sizing:border-box}body{background:#090e16;color:#f5f8fe;margin:0;font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}header,main{width:min(1220px,92%);margin:auto}header,.brand,.row,.controls,footer,.tools,.tabs,.action,.quick button,.quick h3,.badge,.section-title{display:flex;align-items:center;gap:12px}header{height:82px;gap:22px}.brand{font-size:22px;font-weight:800;letter-spacing:1px;white-space:nowrap}.brand i{display:grid;place-items:center;background:var(--lime);color:#111d17;width:37px;height:32px;border-radius:10px;font-style:normal;font-size:16px}
@@ -375,18 +375,26 @@ async function refresh(){
 $('#refresh').onclick=refresh
 let account=''
 async function session(body){
+ const btn=$('#signin button.main')
+ if(body&&btn){btn.disabled=true;btn.textContent='登录中…'}
+ $('#notice').textContent=''
  try{
   const response=await fetch('/api/session',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   if(!response.ok)throw Error()
   account=(await response.json()).name
   $('#account').textContent=account?account+' · 退出':'登录'
-  if(body)location.reload()
+  if(body){
+   $('#signin').hidden=true
+   $('#signin').reset()
+   if(body.logout)poster()
+   await refresh()
+  }
  }catch{$('#notice').textContent='登录失败，请检查账号或稍后重试'}
+ finally{if(btn){btn.disabled=false;btn.textContent='登录观看'}}
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#signin').hidden=true})
 $('#account').onclick=()=>account?session({logout:true}):$('#signin').hidden=!$('#signin').hidden
 $('#signin').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);session({name:f.get('username'),password:f.get('password')})}
-session()
 poster();render();refresh()
 setInterval(()=>{if(!document.hidden||playing)refresh()},5000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

@@ -26,9 +26,15 @@ let swiftProject
 const ipaPath='mobile/distribution/Qingkong-unsigned.ipa'
 const ipaHash=fs.existsSync(ipaPath)?createHash('sha256').update(fs.readFileSync(ipaPath)).digest('hex'):null
 const types={png:'image/png',svg:'image/svg+xml',css:'text/css; charset=utf-8',ipa:'application/octet-stream',apk:"application/vnd.android.package-archive",m4s:'video/iso.segment',mp4:'video/mp4',html:'text/html; charset=utf-8',js:'text/javascript',jpg:'image/jpeg',m3u8:'application/vnd.apple.mpegurl',ts:'video/mp2t',zip:'application/zip'}
-function file(r,path,head=false){
+function file(r,path,head=false,q=null,cache=false){
  if(!fs.existsSync(path)){r.writeHead(404).end();return}
  const stat=fs.statSync(path)
+ if(cache){
+  const etag='W/"'+stat.size.toString(16)+'-'+Math.floor(stat.mtimeMs).toString(16)+'"'
+  r.setHeader('Cache-Control','public, max-age=86400')
+  r.setHeader('ETag',etag)
+  if(q?.headers['if-none-match']===etag)return r.writeHead(304).end()
+ }
  r.setHeader('content-type',types[path.split('.').pop()]||'application/octet-stream')
  r.setHeader('content-length',stat.size)
  if(head)return r.end()
@@ -73,7 +79,7 @@ const web=http.createServer(async(q,r)=>{
  if(path==='/pair'||path==='/pair.js'){
   r.setHeader('Referrer-Policy','no-referrer')
   r.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
-  return file(r,path==='/pair'?'public/pair.html':'public/pair.js')
+  return file(r,path==='/pair'?'public/pair.html':'public/pair.js',false,q,path==='/pair.js')
  }
  if(path==='/api/session')return login(q,r)
  const user=viewer(q,path==='/api/status'||path==='/api/channels'?r:null)
@@ -83,11 +89,11 @@ const web=http.createServer(async(q,r)=>{
   r.setHeader('Content-Type','application/json')
   return r.end(JSON.stringify({...release,year:new Date().getUTCFullYear()}))
  }
- if(path==='/credits.js'||path==='/credits.css')return file(r,'public'+path)
+ if(path==='/credits.js'||path==='/credits.css')return file(r,'public'+path,false,q,true)
  if(path==='/apps')return file(r,'public/apps.html')
- if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path)
+ if(path==='/apps.js'||path==='/qr.js')return file(r,'public'+path,false,q,true)
  if(path==='/apps/ios')return file(r,'public/install.html')
- if(path==='/apps/install.js')return file(r,'public/install.js')
+ if(path==='/apps/install.js')return file(r,'public/install.js',false,q,true)
  if(path==='/apps/Qingkong.mobileconfig'){
   const origin=siteOrigin(q)
   const signed=signedProfile(origin)
@@ -129,9 +135,9 @@ const web=http.createServer(async(q,r)=>{
   r.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   return file(r,'public/admin.html')
  }
- if(path==='/admin.js'||path==='/admin.css')return file(r,'public'+path)
+ if(path==='/admin.js'||path==='/admin.css')return file(r,'public'+path,false,q,true)
  if(path==='/')return file(r,'public/index.html')
- if(['/logo.svg','/touch.png','/wall.jpg','/hls.js'].includes(path)){r.setHeader('Cache-Control','public, max-age=86400');return file(r,'public'+path)}
+ if(['/logo.svg','/touch.png','/wall.jpg','/hls.js'].includes(path))return file(r,'public'+path,false,q,true)
  if(path==='/channels.js'){
   r.setHeader('content-type','text/javascript; charset=utf-8')
   return r.end('const groups='+JSON.stringify([...groups,'全部','☆ 收藏'])+',channels='+JSON.stringify(channels))
