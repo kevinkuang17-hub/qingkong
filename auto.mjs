@@ -119,6 +119,7 @@ export function catalog(text,supplement=false,multicast=new Set()){
  return result
 }
 export function expedite(){
+ if(process.env.TV_ECO_MODE==='1')return
  if(stats.checked)nextRun=Math.min(nextRun,Math.max(stats.checked+120000,Date.now()))
 }
 function mirrorUrls(url){
@@ -182,7 +183,7 @@ export async function discover(get){
   stats.directories=results.filter(r=>r.status==='fulfilled').length
   stats.checked=Date.now()
   if(stats.directories)saveCatalogCache()
-  nextRun=stats.checked+(stats.directories===regions.length?900000:60000)
+  nextRun=stats.checked+(stats.directories===regions.length?(process.env.TV_ECO_MODE==='1'?3600000:900000):60000)
   console.log('catalog refresh',stats.directories,'/',regions.length)
  }finally{fetching=false}
 }

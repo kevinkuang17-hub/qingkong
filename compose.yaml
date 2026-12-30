@@ -14,6 +14,7 @@ services:
       TV_GITHUB_MIRROR: "${TV_GITHUB_MIRROR:-}"
       TV_AUTO_CAPTIONS_ALL: "${TV_AUTO_CAPTIONS_ALL:-}"
       TV_HD_COMPAT_ONLY: "${TV_HD_COMPAT_ONLY:-}"
+      TV_ECO_MODE: "${TV_ECO_MODE:-}"
     volumes:
       - .:/app:ro
       - ./private:/app/private:rw

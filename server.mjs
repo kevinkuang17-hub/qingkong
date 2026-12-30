@@ -11,7 +11,7 @@ import {feedPath} from './feeds.mjs'
 import {stationPlaylist,request,permitted,readText} from './network.mjs'
 import {admin} from './management.mjs'
 import {captionStatus,relay,continuous,bufferPart,reserve,supportsCaptions,registerAudioSub,audioSubManifest} from './relay.mjs'
-import {published,config,status,startMonitor,retryOffline,report,fail,poolsById,saveOrder} from "./monitor.mjs"
+import {published,config,status,startMonitor,retryOffline,report,fail,poolsById,saveOrder,touchActivity} from "./monitor.mjs"
 import {releases,webRelease} from './releases.mjs'
 import {appleProject,signedProfile,webClip} from './ios.mjs'
 const base=baseURL()
@@ -74,6 +74,8 @@ const web=http.createServer(async(q,r)=>{
  r.setHeader('Content-Security-Policy',"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'")
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
+ // Wake monitor only on real viewer/admin/playback traffic, never on Docker's /api healthcheck or random bots.
+ if(path==='/api/status'||path==='/api/manage'||path.startsWith('/live/')||path.startsWith('/buffer/')||path==='/playlist.m3u')touchActivity()
  if(path==='/api/manage')return admin(q,r,report,()=>{const data=status();for(const c of data.channels)c.reserve=reserve(c.id);return data},retryOffline)
  if(path==='/api/pair')return pair(q,r,base)
  if(path==='/pair'||path==='/pair.js'){

@@ -52,9 +52,23 @@ export function qualify(next,previous,now=Date.now()){
  }
  return {...result,ok:false,pending:true,reason:'直播稳定性验证 '+mark.rounds+'/3'}
 }
+const ECO=process.env.TV_ECO_MODE==='1'
+const IDLE_SLEEP_MS=180000
+let lastActivity=Date.now(),sleeping=false
+export function touchActivity(){
+ lastActivity=Date.now()
+ if(sleeping){
+  sleeping=false
+  const now=Date.now()
+  for(const s of Object.values(config))if(s&&valid(s))s.confirmedAt=now
+  poll()
+ }
+}
 export function published(id,now=Date.now()){
  const s=config[id]
- return !!s&&Date.parse(s.until)>now&&s.confirmedAt>now-90000
+ if(!s||!(Date.parse(s.until)>now))return false
+ if(ECO&&sleeping)return true
+ return s.confirmedAt>now-(ECO?360000:90000)
 }
 export const poolsById=new Map()
 export const config=Object.create(null)
@@ -129,10 +143,11 @@ export async function measure(s,send=request,child=null){
    stage='视频分片'
    const segStart=performance.now()
    let repair,index=refs.length-1
+   const sampleLimit=ECO?16384:65536
    const sample=async(target,limit)=>{
     let res
     const opts={signal:limit,own:s.own,source:s}
-    try{res=await send(target,{...opts,headers:{Range:'bytes=0-65535'}})}
+    try{res=await send(target,{...opts,headers:{Range:'bytes=0-'+(sampleLimit-1)}})}
     catch(e){
      if(!/^HTTP (400|416)$/.test(e.message))throw e
      repair='已切换普通分片请求'
@@ -141,10 +156,10 @@ export async function measure(s,send=request,child=null){
     let size=0
     const chunks=[]
     for await(const chunk of res.body){
-     const data=chunk.subarray(0,65536-size)
+     const data=chunk.subarray(0,sampleLimit-size)
      chunks.push(data)
      size+=data.length
-     if(size>=65536)break
+     if(size>=sampleLimit)break
     }
     return {res,size,sampleBytes:Buffer.concat(chunks)}
    }
@@ -265,16 +280,16 @@ export function recentEdge(previous,source,entry){
 export function probeDelay(result,solo){
  if(!result)return 0
  if(result.pending)return 12000
- if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result.reason))return 300000
- if(result.ok)return solo&&result[verified]?15000:30000
- return Math.min(solo&&result.reason==='连接超时'?45000:120000,15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
+ if(['上游地区限制','上游访问受限','HTTP 401','HTTP 403'].includes(result.reason))return ECO?900000:300000
+ if(result.ok)return ECO?300000:(solo&&result[verified]?15000:30000)
+ return Math.min(ECO?600000:(solo&&result.reason==='连接超时'?45000:120000),15000*2**Math.min(3,Math.max(0,(result.failures||1)-1)))
 }
 // Bound actual network work, not the number of channels with up-to-date policy.
 const running=new Map(),waiting=[],urgentWait=[],confirming=[]
 let probing=0,scheduled=false,isPublic=()=>false,publicProbes=0
 const loads=new Map()
-const MAX_PROBES=Math.max(4,Math.min(32,Number(process.env.TV_MAX_PROBES)||12))
-const WINDOW_SIZE=Math.max(4,Math.min(16,Number(process.env.TV_PROBE_WINDOW)||6))
+const MAX_PROBES=Math.max(2,Math.min(32,Number(process.env.TV_MAX_PROBES)||(ECO?6:12)))
+const WINDOW_SIZE=Math.max(3,Math.min(16,Number(process.env.TV_PROBE_WINDOW)||(ECO?4:6)))
 // Two independent entry timeouts on one host should not tie up all
 // twelve slots. Keep one background recovery probe and allow urgent work.
 export function hostHealth(){
@@ -755,6 +770,10 @@ export function retryOffline(){
 const catalogHttpCache=new Map()
 export async function poll(){
  if(busy)return
+ if(ECO&&Date.now()-lastActivity>IDLE_SLEEP_MS&&Object.keys(config).length){
+  if(!sleeping){sleeping=true;try{saveOrder()}catch{};console.log('monitor idle sleep (0 traffic)')}
+  return
+ }
  busy=true
  try{
   discover(async(url,signal,limit)=>{
