@@ -46,11 +46,12 @@ export function qualify(next,previous,now=Date.now()){
   mark.prior=advance?old.sample:old.prior
   if(now-mark.advanced>=Math.min(75000,mark.window))return {ok:false,reason:'直播进度停滞'}
  }
- if(mark.rounds>=3){
+ const needed=ECO?(result.format!=='TS'||mark.videoSeen?1:2):3
+ if(mark.rounds>=needed){
   if(result.format==='TS'&&!mark.videoSeen)return {ok:false,reason:'未检测到视频时间戳'}
   return result
  }
- return {...result,ok:false,pending:true,reason:'直播稳定性验证 '+mark.rounds+'/3'}
+ return {...result,ok:false,pending:true,reason:'直播稳定性验证 '+mark.rounds+'/'+needed}
 }
 const ECO=process.env.TV_ECO_MODE==='1'
 const IDLE_SLEEP_MS=180000
@@ -143,7 +144,7 @@ export async function measure(s,send=request,child=null){
    stage='视频分片'
    const segStart=performance.now()
    let repair,index=refs.length-1
-   const sampleLimit=ECO?16384:65536
+   const sampleLimit=ECO?32768:65536
    const sample=async(target,limit)=>{
     let res
     const opts={signal:limit,own:s.own,source:s}
@@ -288,7 +289,7 @@ export function probeDelay(result,solo){
 const running=new Map(),waiting=[],urgentWait=[],confirming=[]
 let probing=0,scheduled=false,isPublic=()=>false,publicProbes=0
 const loads=new Map()
-const MAX_PROBES=Math.max(2,Math.min(32,Number(process.env.TV_MAX_PROBES)||(ECO?6:12)))
+const MAX_PROBES=Math.max(2,Math.min(32,Number(process.env.TV_MAX_PROBES)||12))
 const WINDOW_SIZE=Math.max(3,Math.min(16,Number(process.env.TV_PROBE_WINDOW)||(ECO?4:6)))
 // Two independent entry timeouts on one host should not tie up all
 // twelve slots. Keep one background recovery probe and allow urgent work.
@@ -510,7 +511,8 @@ function loadOrder(){
  try{
   if(fs.statSync(warmPath).size<=131072){
    const saved=JSON.parse(fs.readFileSync(warmPath,'utf8'))
-   if(Number.isSafeInteger(saved?.at)&&Date.now()-saved.at<300000&&saved.routes&&typeof saved.routes==='object'){
+   const warmTtl=ECO?7*86400000:300000
+   if(Number.isSafeInteger(saved?.at)&&Date.now()-saved.at<warmTtl&&saved.routes&&typeof saved.routes==='object'){
     for(const [id,list] of Object.entries(saved.routes)){
      if(Array.isArray(list)&&list.length&&list.length<=2&&list.every(x=>typeof x?.hash==='string'&&/^[a-f0-9]{64}$/.test(x.hash))){
       warmState.set(id,list)
@@ -881,6 +883,7 @@ export function startMonitor(origin,publicChannel=()=>false){
  restoreStations()
  loadCatalogCache()
  loadOrder()
+ setTimeout(()=>{try{saveOrder()}catch{}},15000).unref()
  setInterval(()=>{
   try{saveOrder()}catch(e){console.warn('线路顺序缓存更新失败',e.code)}
  },60000).unref()

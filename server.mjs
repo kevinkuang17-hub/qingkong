@@ -75,7 +75,7 @@ const web=http.createServer(async(q,r)=>{
  r.setHeader('Cache-Control','no-store')
  const path=q.url.split("?")[0]
  // Wake monitor only on real viewer/admin/playback traffic, never on Docker's /api healthcheck or random bots.
- if(path==='/api/status'||path==='/api/manage'||path.startsWith('/live/')||path.startsWith('/buffer/')||path==='/playlist.m3u')touchActivity()
+ if(path==='/api/status'||path==='/api/channels'||path==='/api/manage'||path.startsWith('/live/')||path.startsWith('/buffer/')||path==='/live.m3u'||path==='/playlist.m3u')touchActivity()
  if(path==='/api/manage')return admin(q,r,report,()=>{const data=status();for(const c of data.channels)c.reserve=reserve(c.id);return data},retryOffline)
  if(path==='/api/pair')return pair(q,r,base)
  if(path==='/pair'||path==='/pair.js'){
